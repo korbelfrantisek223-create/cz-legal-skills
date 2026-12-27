@@ -10,64 +10,77 @@ struct FoldedText {
     /// Délka původního textu v UTF-16.
     var sourceLength = 0
 
+    /// Jde po jednotlivých znacích Unicode, ne po písmenech: je to řádově rychlejší
+    /// a samostatná diakritika se stejně zahazuje.
     init(_ text: String) {
-        let characters = Array(text)
-        bytes.reserveCapacity(text.utf8.count)
-        origins.reserveCapacity(text.utf8.count)
-        var known: [Character: [UInt8]] = [:]
+        let scalars = Array(text.unicodeScalars)
+        bytes.reserveCapacity(scalars.count + 16)
+        origins.reserveCapacity(scalars.count + 16)
+        var known: [Unicode.Scalar: [UInt8]] = [:]
         var position = 0
-        var pendingSpace: Int?
+        var pendingSpace = -1
         var index = 0
 
-        while index < characters.count {
-            let character = characters[index]
+        while index < scalars.count {
+            let scalar = scalars[index]
             let start = position
-            position += character.utf16.count
+            position += scalar.value > 0xFFFF ? 2 : 1
             index += 1
 
-            if character.isWhitespace {
-                pendingSpace = pendingSpace ?? start
+            if FoldedText.isSpace(scalar) {
+                if pendingSpace < 0 { pendingSpace = start }
                 continue
             }
             // Slovo rozdělené na konci řádku: „ob-“ + „čanský“ je jedno slovo.
-            if FoldedText.isHyphen(character), index < characters.count, characters[index].isNewline {
+            if FoldedText.isHyphen(scalar), index < scalars.count, FoldedText.isNewline(scalars[index]) {
                 var next = index
-                while next < characters.count, characters[next].isWhitespace {
+                while next < scalars.count, FoldedText.isSpace(scalars[next]) {
                     next += 1
                 }
-                let continues = next < characters.count && characters[next].isLowercase
-                if continues, pendingSpace == nil, let last = bytes.last, FoldedText.isLetter(last) {
-                    for skipped in index..<next {
-                        position += characters[skipped].utf16.count
-                    }
+                let continues = next < scalars.count && scalars[next].properties.isLowercase
+                if continues, pendingSpace < 0, let last = bytes.last, FoldedText.isLetter(last) {
+                    // Všechny druhy mezer zabírají v UTF-16 jedno místo.
+                    position += next - index
                     index = next
                     continue
                 }
             }
 
+            let value = scalar.value
+            if value > 0x20, value < 0x7F {
+                appendSpace(&pendingSpace)
+                bytes.append(UInt8(value >= 0x41 && value <= 0x5A ? value + 0x20 : value))
+                origins.append(start)
+                continue
+            }
             let folded: [UInt8]
-            if let cached = known[character] {
+            if let cached = known[scalar] {
                 folded = cached
             } else {
-                folded = FoldedText.fold(character)
-                known[character] = folded
+                folded = FoldedText.fold(scalar)
+                known[scalar] = folded
             }
             guard !folded.isEmpty else { continue }
-
-            if let space = pendingSpace {
-                // „§ 2079“ a „§2079“ je totéž.
-                if !bytes.isEmpty, !bytes.suffix(2).elementsEqual(FoldedText.paragraph) {
-                    bytes.append(0x20)
-                    origins.append(space)
-                }
-                pendingSpace = nil
-            }
+            appendSpace(&pendingSpace)
             for byte in folded {
                 bytes.append(byte)
                 origins.append(start)
             }
         }
         sourceLength = position
+    }
+
+    private mutating func appendSpace(_ pending: inout Int) {
+        guard pending >= 0 else { return }
+        // „§ 2079“ a „§2079“ je totéž.
+        let count = bytes.count
+        let followsParagraph = count >= 2
+            && bytes[count - 2] == FoldedText.paragraph[0] && bytes[count - 1] == FoldedText.paragraph[1]
+        if count > 0, !followsParagraph {
+            bytes.append(0x20)
+            origins.append(pending)
+        }
+        pending = -1
     }
 
     /// Úsek nalezený v převedeném textu jako úsek původního textu.
@@ -99,28 +112,43 @@ struct FoldedText {
         isLetter(byte) || isDigit(byte)
     }
 
-    private static func isHyphen(_ character: Character) -> Bool {
-        character == "-" || character == "\u{2010}" || character == "\u{AD}"
+    private static func isHyphen(_ scalar: Unicode.Scalar) -> Bool {
+        scalar == "-" || scalar == "\u{2010}" || scalar == "\u{AD}"
     }
 
-    private static func fold(_ character: Character) -> [UInt8] {
-        if let ascii = character.asciiValue {
-            if ascii < 0x20 || ascii == 0x7F { return [] }
-            if ascii >= 0x41, ascii <= 0x5A { return [ascii + 0x20] }
-            return [ascii]
+    private static func isNewline(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x0A...0x0D, 0x85, 0x2028, 0x2029: return true
+        default: return false
         }
-        switch character {
-        case "\u{AD}", "\u{2C7}", "\u{B4}", "\u{2DA}", "\u{A8}":
-            // Měkký spojovník a samostatné háčky a čárky z některých PDF.
+    }
+
+    private static func isSpace(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x20, 0x09...0x0D, 0x85, 0xA0, 0x1680, 0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000: return true
+        default: return false
+        }
+    }
+
+    private static func fold(_ scalar: Unicode.Scalar) -> [UInt8] {
+        switch scalar.properties.generalCategory {
+        case .nonspacingMark, .enclosingMark, .control, .format:
             return []
-        case "–", "—", "‑", "‐":
+        default:
+            break
+        }
+        switch scalar {
+        case "\u{2C7}", "\u{B4}", "\u{2DA}", "\u{A8}":
+            // Samostatné háčky a čárky z některých PDF.
+            return []
+        case "–", "—", "\u{2010}", "\u{2011}":
             return [0x2D]
         case "„", "“", "”", "«", "»":
             return [0x22]
         case "‚", "‘", "’":
             return [0x27]
         default:
-            let plain = String(character)
+            let plain = String(Character(scalar))
                 .decomposedStringWithCompatibilityMapping
                 .folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil)
             return Array(plain.utf8)
@@ -251,12 +279,8 @@ struct Snippet: Hashable {
         let source = text as NSString
         let start = max(0, range.location - 70)
         let end = min(source.length, NSMaxRange(range) + 130)
-        let lead = source.rangeOfComposedCharacterSequences(
-            for: NSRange(location: start, length: range.location - start)
-        )
-        let tail = source.rangeOfComposedCharacterSequences(
-            for: NSRange(location: NSMaxRange(range), length: end - NSMaxRange(range))
-        )
+        let lead = Snippet.wholeCharacters(NSRange(location: start, length: range.location - start), in: source)
+        let tail = Snippet.wholeCharacters(NSRange(location: NSMaxRange(range), length: end - NSMaxRange(range)), in: source)
         var before = Snippet.tidy(source.substring(with: lead))
         // Ukázka nezačíná uprostřed slova.
         if lead.location > 0, let space = before.firstIndex(of: " ") {
@@ -269,6 +293,11 @@ struct Snippet: Hashable {
         self.before = before
         self.match = Snippet.tidy(source.substring(with: range))
         self.after = after
+    }
+
+    /// Nerozdělí písmeno od jeho diakritiky.
+    private static func wholeCharacters(_ range: NSRange, in source: NSString) -> NSRange {
+        range.length == 0 ? range : source.rangeOfComposedCharacterSequences(for: range)
     }
 
     private static func tidy(_ text: String) -> String {

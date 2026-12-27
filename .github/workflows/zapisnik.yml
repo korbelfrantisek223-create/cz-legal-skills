@@ -36,14 +36,10 @@ jobs:
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/log.txt" | grep -E "error|warning:|BUILD" | sort -u
 
   testy:
-    name: Testy na iPadu v simulátoru (${{ matrix.mac }})
-    # Macy s čipem Apple bývají obsazené, stačí výsledek z jednoho z nich.
-    strategy:
-      fail-fast: false
-      matrix:
-        mac: [macos-15-intel, macos-latest]
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 60
+    name: Testy na iPadu v simulátoru
+    # Macy s čipem Apple bývají u GitHubu obsazené.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Projekt
@@ -89,7 +85,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: snimky-${{ matrix.mac }}
+          name: snimky
           path: ${{ runner.temp }}/projekt/snimky
           retention-days: 3
 

@@ -16,6 +16,8 @@ final class HledaniTesty: XCTestCase {
         XCTAssertEqual(folded("ﬁnanční „úřad“"), "financni \"urad\"")
         XCTAssertEqual(folded("příliš žluťoučký kůň úpěl ďábelské ódy"), "prilis zlutoucky kun upel dabelske ody")
         XCTAssertEqual(folded(""), "")
+        XCTAssertEqual(folded("Pr\u{30C}i\u{301}lis\u{30C}\r\nz\u{AD}lut\u{FEFF}y"), "prilis zluty")
+        XCTAssertEqual(folded("a😀 b"), "a😀 b")
     }
 
     func testMistoVPuvodnimTextu() {
@@ -76,7 +78,7 @@ final class HledaniTesty: XCTestCase {
         let results = await index.search(SearchQuery("kupni smlouva")!, in: ids)
         XCTAssertEqual(results.map(\.id), [first.id, second.id])
         XCTAssertEqual(results.first?.pages.map(\.page), [1])
-        XCTAssertEqual(results.first?.pages.first?.snippet.match, "Kupní smlouva")
+        XCTAssertEqual(results.first?.pages.first?.snippet?.match, "Kupní smlouva")
         let none = await index.search(SearchQuery("hypotéka")!, in: ids)
         XCTAssertTrue(none.isEmpty)
     }
@@ -139,6 +141,8 @@ final class HledaniTesty: XCTestCase {
         let elapsed = Date().timeIntervalSince(start)
         print("MĚŘENÍ hledání v 300 stranách: \(elapsed) s")
         XCTAssertEqual(results.first?.pages.count, 300)
+        let late = await index.snippet(for: SearchQuery("nahrada skody")!, in: meta.id, page: 299)
+        XCTAssertEqual(late?.match, "náhradu škody")
         XCTAssertLessThan(elapsed, 3)
     }
 }

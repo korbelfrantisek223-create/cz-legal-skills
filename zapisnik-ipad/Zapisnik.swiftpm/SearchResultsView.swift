@@ -110,7 +110,7 @@ struct SearchResultsView: View {
                 Button {
                     open(OpenRequest(document: document, page: hit.page, query: query))
                 } label: {
-                    HitRow(hit: hit)
+                    HitRow(hit: hit, document: document.id, query: query)
                 }
                 .buttonStyle(.plain)
             }
@@ -151,6 +151,10 @@ struct SearchResultsView: View {
 
 private struct HitRow: View {
     let hit: PageHit
+    let document: UUID
+    let query: SearchQuery
+
+    @State private var loaded: Snippet?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
@@ -166,13 +170,23 @@ private struct HitRow: View {
         .padding(.vertical, 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Strana \(hit.page + 1). \(hit.snippet.before)\(hit.snippet.match)\(hit.snippet.after)")
+        .accessibilityLabel("Strana \(hit.page + 1). \(spoken)")
+        .task(id: query) {
+            guard hit.snippet == nil else { return }
+            loaded = await SearchIndex.shared.snippet(for: query, in: document, page: hit.page)
+        }
+    }
+
+    private var spoken: String {
+        guard let shown = hit.snippet ?? loaded else { return "" }
+        return shown.before + shown.match + shown.after
     }
 
     private var snippet: Text {
-        Text(hit.snippet.before).foregroundStyle(.secondary)
-            + Text(hit.snippet.match).bold()
-            + Text(hit.snippet.after).foregroundStyle(.secondary)
+        guard let shown = hit.snippet ?? loaded else { return Text(" ") }
+        return Text(shown.before).foregroundStyle(.secondary)
+            + Text(shown.match).bold()
+            + Text(shown.after).foregroundStyle(.secondary)
     }
 }
 

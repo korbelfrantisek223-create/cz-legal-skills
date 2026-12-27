@@ -4,7 +4,8 @@ import PDFKit
 /// Nalezená stránka.
 struct PageHit: Hashable, Identifiable {
     let page: Int
-    let snippet: Snippet
+    /// U dlouhých seznamů se ukázka připraví, až když má být vidět.
+    let snippet: Snippet?
     var id: Int { page }
 }
 
@@ -42,6 +43,7 @@ actor SearchIndex {
     }
 
     private static let version = 1
+    private static let readySnippets = 6
     private var entries: [UUID: Entry] = [:]
 
     /// Připraví dokument k hledání.
@@ -103,8 +105,11 @@ actor SearchIndex {
             }
             guard let best = found.map(\.match).min() else { continue }
             found.sort { ($0.match, $0.page) < ($1.match, $1.page) }
-            let pages = found.compactMap { hit in
-                snippet(for: query, text: entry.pages[hit.page]).map { PageHit(page: hit.page, snippet: $0) }
+            let pages = found.enumerated().map { order, hit in
+                PageHit(
+                    page: hit.page,
+                    snippet: order < SearchIndex.readySnippets ? snippet(for: query, in: id, page: hit.page) : nil
+                )
             }
             result.append(DocumentHits(id: id, match: best, pages: pages))
         }
@@ -117,7 +122,9 @@ actor SearchIndex {
         return entry.folded.indices.filter { query.match(in: entry.folded[$0]) != nil }
     }
 
-    private func snippet(for query: SearchQuery, text: String) -> Snippet? {
+    func snippet(for query: SearchQuery, in id: UUID, page: Int) -> Snippet? {
+        guard let entry = entries[id], entry.pages.indices.contains(page) else { return nil }
+        let text = entry.pages[page]
         let folded = FoldedText(text)
         guard let range = query.hits(in: folded.bytes).first?.first else { return nil }
         return Snippet(text: text, range: folded.sourceRange(of: range))

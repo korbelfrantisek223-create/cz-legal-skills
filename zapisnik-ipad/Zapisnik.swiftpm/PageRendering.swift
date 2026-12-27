@@ -167,6 +167,10 @@ enum PagePainter {
         return renderer.image { rendererContext in
             let context = rendererContext.cgContext
             context.translateBy(x: -region.minX, y: -region.minY)
+            // Výška stránky nebývá celé číslo. Bez přesahu by poslední řádek
+            // obrazovky zůstal napůl černý.
+            context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+            context.fill(region.insetBy(dx: -2, dy: -2))
             context.saveGState()
             let toInk = InkSpace.pageWidth / pageSize.cgSize.width
             context.scaleBy(x: toInk, y: toInk)
