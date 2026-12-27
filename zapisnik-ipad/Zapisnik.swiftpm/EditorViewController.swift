@@ -483,7 +483,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
         pageView.removeFromSuperview()
         pageView.prepareForReuse()
         ink.release(page: page)
-        if pool.count < 3 {
+        // Popsané plátno se pro jinou stránku nepoužije, viz replaceCanvas.
+        if pool.count < 3, !pageView.isCanvasUsed {
             pool.append(pageView)
         } else {
             detachFromTools(pageView)
@@ -685,10 +686,24 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
         // Během Zpět se tím zapíše krok pro Znovu a naopak.
         rememberStep(page: step.page, drawing: ink.drawing(at: step.page))
         ink.set(step.drawing, at: step.page)
-        live[step.page]?.show(step.drawing)
+        if let pageView = live[step.page] {
+            replaceCanvas(of: pageView, showing: step.drawing)
+        }
         if !frames[step.page].intersects(visibleRect) {
             scrollToPage(step.page, animated: true)
         }
+    }
+
+    private func replaceCanvas(of pageView: PageView, showing drawing: PKDrawing) {
+        if writingPage === pageView {
+            endWriting()
+        }
+        if pageView.canvas.isFirstResponder {
+            becomeFirstResponder()
+        }
+        detachFromTools(pageView)
+        pageView.replaceCanvas(showing: drawing)
+        attachToTools(pageView)
     }
 
     private func refreshUndoButtons() {

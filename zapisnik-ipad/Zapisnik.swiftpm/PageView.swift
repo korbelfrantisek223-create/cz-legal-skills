@@ -25,12 +25,14 @@ protocol PageViewOwner: AnyObject {
 /// Jedna stránka: podklad, ostrý výřez při přiblížení a nad tím plátno.
 /// Všechno leží v jednom pohledu, takže se rukopis vůči textu nemůže posunout.
 final class PageView: UIView, PKCanvasViewDelegate {
-    let canvas = PageCanvas(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    private(set) var canvas = PageView.makeCanvas()
     weak var owner: PageViewOwner?
 
     private(set) var pageIndex = -1
     /// Pero se plátna dotklo od chvíle, kdy do něj program vložil kresbu.
     private(set) var wasTouched = false
+    /// Do současného plátna už někdo psal, takže si pamatuje své vlastní tahy.
+    private(set) var isCanvasUsed = false
 
     var baseOperation: Operation?
     var detailOperation: Operation?
@@ -58,6 +60,12 @@ final class PageView: UIView, PKCanvasViewDelegate {
         addSubview(baseView)
         addSubview(detailView)
 
+        canvas.delegate = self
+        addSubview(canvas)
+    }
+
+    private static func makeCanvas() -> PageCanvas {
+        let canvas = PageCanvas(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
         canvas.overrideUserInterfaceStyle = .light
         canvas.isOpaque = false
         canvas.backgroundColor = .clear
@@ -68,8 +76,7 @@ final class PageView: UIView, PKCanvasViewDelegate {
         canvas.showsVerticalScrollIndicator = false
         canvas.showsHorizontalScrollIndicator = false
         canvas.contentInsetAdjustmentBehavior = .never
-        canvas.delegate = self
-        addSubview(canvas)
+        return canvas
     }
 
     required init?(coder: NSCoder) {
@@ -89,10 +96,34 @@ final class PageView: UIView, PKCanvasViewDelegate {
         pageIndex = page
     }
 
-    /// Vloží kresbu z programu (načtení, Zpět, Znovu).
-    func show(_ drawing: PKDrawing) {
+    /// Vloží kresbu při načtení stránky.
+    private func show(_ drawing: PKDrawing) {
         wasTouched = false
         canvas.drawing = drawing
+    }
+
+    /// Vymění plátno za nové a vloží do něj kresbu (Zpět, Znovu).
+    /// Použité plátno si pamatuje i tahy, které kresba už nemá, a při dalším
+    /// psaní by je vrátilo. Nové plátno ani nová kresba žádnou historii nemají.
+    func replaceCanvas(showing drawing: PKDrawing) {
+        let old = canvas
+        old.delegate = nil
+        old.isUserInteractionEnabled = false
+
+        canvas = PageView.makeCanvas()
+        let scale = inkScale
+        inkScale = 0
+        setInkScale(scale)
+        show(PKDrawing(strokes: drawing.strokes))
+        isCanvasUsed = false
+        canvas.delegate = self
+        insertSubview(canvas, aboveSubview: old)
+
+        // Staré plátno zmizí až po vykreslení nového, aby rukopis neproblikl.
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            old.removeFromSuperview()
+        }
     }
 
     func prepareForReuse() {
@@ -152,6 +183,7 @@ final class PageView: UIView, PKCanvasViewDelegate {
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         wasTouched = true
+        isCanvasUsed = true
         owner?.pageViewDidBeginTool(self)
     }
 
