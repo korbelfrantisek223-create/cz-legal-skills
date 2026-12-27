@@ -104,7 +104,7 @@ final class ObrazovkyTesty: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         snimek("6 výsledky")
         hit.tap()
-        XCTAssertTrue(app.staticTexts["1 z 1"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["1 z 2"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 2)
         snimek("7 nález v dokumentu")
         XCTAssertTrue(app.staticTexts["Strana 7 z 12"].exists)

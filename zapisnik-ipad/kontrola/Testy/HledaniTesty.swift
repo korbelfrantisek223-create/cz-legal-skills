@@ -36,8 +36,12 @@ final class HledaniTesty: XCTestCase {
 
     func testShoda() {
         XCTAssertEqual(match("nahrada skody", "O náhrada škody se žádá"), .phrase)
-        XCTAssertEqual(match("náhrada škody", "Na náhradu\nškody má právo"), .words)
-        XCTAssertEqual(match("škoda", "bez škody"), .words)
+        XCTAssertEqual(match("náhrada škody", "Na náhradu\nškody má právo"), .forms)
+        XCTAssertEqual(match("škoda", "bez škody"), .forms)
+        XCTAssertEqual(match("škoda náhrada", "žádá náhradu škody"), .words)
+        XCTAssertEqual(match("odst. 1", "podle odst. 12"), nil)
+        XCTAssertEqual(match("smlouva odst. 1", "smlouvy odst. 12"), nil)
+        XCTAssertEqual(match("smlouva odst. 1", "smlouvy odst. 1"), .forms)
         XCTAssertEqual(match("§ 207", "podle § 2079 OZ"), nil)
         XCTAssertEqual(match("§2079", "podle § 2079 OZ"), .phrase)
         XCTAssertEqual(match("2079", "podle § 2079 OZ"), .phrase)
@@ -48,6 +52,22 @@ final class HledaniTesty: XCTestCase {
         XCTAssertEqual(match("kupní nájem", "kupní smlouva"), nil)
         XCTAssertNil(SearchQuery("a"))
         XCTAssertNil(SearchQuery("  "))
+    }
+
+    func testKolikNalezu() {
+        func texts(_ query: String, _ text: String) -> [[String]] {
+            let source = FoldedText(text)
+            return SearchQuery(query)!.hits(in: source.bytes).map { hit in
+                hit.map { (text as NSString).substring(with: source.sourceRange(of: $0)) }
+            }
+        }
+        XCTAssertEqual(
+            texts("náhrada škody", "Náhrada škody. O náhradě škody rozhodne soud. Škoda je újma."),
+            [["Náhrada škody"], ["náhradě škody"]]
+        )
+        XCTAssertEqual(texts("škoda", "Škoda a škody, uškodit"), [["Škoda"], ["škody"]])
+        XCTAssertEqual(texts("soud škoda", "O škodě rozhodne soud."), [["škodě", "soud"]])
+        XCTAssertEqual(texts("§ 2913", "(§ 2913 a § 29130)"), [["§ 2913"]])
     }
 
     func testUkazka() {

@@ -162,7 +162,9 @@ struct SearchQuery: Equatable {
     enum Match: Int, Comparable {
         /// Přesně napsaná slova.
         case phrase
-        /// Všechna slova, i v jiném pádě nebo dál od sebe.
+        /// Slova za sebou, ale v jiném pádě.
+        case forms
+        /// Všechna slova, ale dál od sebe.
         case words
 
         static func < (left: Match, right: Match) -> Bool {
@@ -187,6 +189,9 @@ struct SearchQuery: Equatable {
         if !occurrences(of: phrase, in: bytes, atWordStart: phrase.count < 4, limit: 1).isEmpty {
             return .phrase
         }
+        if !sequences(in: bytes, limit: 1).isEmpty {
+            return .forms
+        }
         for stem in stems where occurrences(of: stem, in: bytes, atWordStart: true, limit: 1).isEmpty {
             return nil
         }
@@ -196,8 +201,9 @@ struct SearchQuery: Equatable {
     /// Všechna místa v textu. Každý nález může mít víc částí (slova daleko od sebe).
     func hits(in bytes: [UInt8]) -> [[Range<Int>]] {
         let phrases = occurrences(of: phrase, in: bytes, atWordStart: phrase.count < 4, limit: .max)
-        if !phrases.isEmpty {
-            return phrases.map { [$0] }
+        let whole = SearchQuery.merged(phrases + sequences(in: bytes, limit: .max))
+        if !whole.isEmpty {
+            return whole.map { [$0] }
         }
         var parts: [Range<Int>] = []
         for stem in stems {
@@ -205,11 +211,53 @@ struct SearchQuery: Equatable {
             if found.isEmpty { return [] }
             parts += found.map { extendedToWordEnd($0, in: bytes) }
         }
-        parts.sort { $0.lowerBound < $1.lowerBound }
-        return stems.count == 1 ? parts.map { [$0] } : [parts]
+        return [SearchQuery.merged(parts)]
     }
 
     // MARK: Vnitřek
+
+    /// Místa, kde stojí všechna slova hned za sebou, v jakémkoli pádě.
+    private func sequences(in bytes: [UInt8], limit: Int) -> [Range<Int>] {
+        guard let first = stems.first else { return [] }
+        var result: [Range<Int>] = []
+        for start in occurrences(of: first, in: bytes, atWordStart: true, limit: .max) {
+            var end = extendedToWordEnd(start, in: bytes).upperBound
+            var fits = true
+            for stem in stems.dropFirst() {
+                let from = end + 1
+                let to = from + stem.count
+                guard to <= bytes.count, bytes[end] == 0x20, bytes[from..<to].elementsEqual(stem) else {
+                    fits = false
+                    break
+                }
+                let word = extendedToWordEnd(from..<to, in: bytes)
+                // Číslo nemá pády: „odst. 1“ není „odst. 12“.
+                if let last = stem.last, FoldedText.isDigit(last), word.upperBound != to {
+                    fits = false
+                    break
+                }
+                end = word.upperBound
+            }
+            if fits {
+                result.append(start.lowerBound..<end)
+                if result.count >= limit { break }
+            }
+        }
+        return result
+    }
+
+    /// Seřadí úseky a překrývající se spojí.
+    private static func merged(_ ranges: [Range<Int>]) -> [Range<Int>] {
+        var result: [Range<Int>] = []
+        for range in ranges.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if let last = result.last, range.lowerBound < last.upperBound {
+                result[result.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
+            } else {
+                result.append(range)
+            }
+        }
+        return result
+    }
 
     private func occurrences(
         of needle: [UInt8],
