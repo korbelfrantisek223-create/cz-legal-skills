@@ -17,9 +17,6 @@ jobs:
   preklad:
     name: Překlad pro Swift Playground
     runs-on: macos-15-intel
-    env:
-      # Swift 6.0, stejně starý překladač může mít i Swift Playground v iPadu.
-      DEVELOPER_DIR: /Applications/Xcode_16.2.app
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +31,19 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/log.txt" | grep -E "error|warning:|BUILD" | sort -u
+
+      - name: Starší a novější Swift
+        if: ${{ !cancelled() }}
+        working-directory: zapisnik-ipad/Zapisnik.swiftpm
+        run: |
+          # Swift Playground v iPadu může mít jiný překladač než tenhle Mac.
+          files=$(ls *.swift | grep -v Package.swift)
+          for xcode in 16.0 16.2 26.3; do
+            export DEVELOPER_DIR=/Applications/Xcode_$xcode.app
+            echo "== Xcode $xcode"
+            xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 5 \
+              -target x86_64-apple-ios17.0-simulator $files
+          done
 
   testy:
     name: Testy na iPadu v simulátoru
