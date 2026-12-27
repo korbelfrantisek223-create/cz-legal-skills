@@ -47,7 +47,10 @@ final class ObrazovkyTesty: XCTestCase {
     /// Chyba z 27. 12.: po Zpět a dalším tahu se vracely smazané čáry.
     func testZpetNevraciSmazaneCary() {
         app.buttons["Nový předmět"].firstMatch.tap()
-        app.typeText("Test psaní")
+        let name = app.alerts.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("Test psaní")
         app.alerts.buttons["Vytvořit"].tap()
         app.buttons["Test psaní"].firstMatch.tap()
         app.buttons["Nový linkovaný sešit"].firstMatch.tap()

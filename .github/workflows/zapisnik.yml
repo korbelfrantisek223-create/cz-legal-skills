@@ -16,7 +16,10 @@ concurrency:
 jobs:
   preklad:
     name: Překlad pro Swift Playground
-    runs-on: macos-15
+    runs-on: macos-15-intel
+    env:
+      # Swift 6.0, stejně starý překladač může mít i Swift Playground v iPadu.
+      DEVELOPER_DIR: /Applications/Xcode_16.2.app
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +48,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Projekt
         run: |
-          which xcodegen || brew install --quiet xcodegen
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.45.0/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
           zapisnik-ipad/kontrola/priprav.sh zapisnik-ipad/Zapisnik.swiftpm "$RUNNER_TEMP/projekt"
       - name: Simulátor
         run: |
@@ -98,7 +103,9 @@ jobs:
           fetch-depth: 0
       - name: Test na staré verzi
         run: |
-          which xcodegen || brew install --quiet xcodegen
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.45.0/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
           mkdir -p "$RUNNER_TEMP/stara"
           git archive 3514dea zapisnik-ipad/Zapisnik.swiftpm | tar -x -C "$RUNNER_TEMP/stara"
           rm zapisnik-ipad/kontrola/Testy/*.swift
