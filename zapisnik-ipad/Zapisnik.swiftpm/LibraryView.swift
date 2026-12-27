@@ -12,7 +12,7 @@ struct LibraryView: View {
     @State private var prompt: NamePrompt?
     @State private var deletion: DeleteRequest?
 
-    private let columns = [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 24)]
+    private let columns = [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 24, alignment: .top)]
 
     var body: some View {
         NavigationStack(path: $path) {

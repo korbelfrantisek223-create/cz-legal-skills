@@ -2,6 +2,7 @@
 name: Kontrola
 options:
   bundleIdPrefix: cz.zapisnik
+  developmentLanguage: cs
   deploymentTarget:
     iOS: "17.0"
 settings:

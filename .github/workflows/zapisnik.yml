@@ -31,7 +31,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/log.txt" | grep -E "error|warning:|BUILD" | sort -u
-
+          plutil -p "$RUNNER_TEMP"/dd/Build/Products/Debug-iphonesimulator/Zapisnik.app/Info.plist | grep -E "Region|ShortVersion"
       - name: Starší a novější Swift
         if: ${{ !cancelled() }}
         working-directory: zapisnik-ipad/Zapisnik.swiftpm
@@ -87,11 +87,13 @@ jobs:
             -only-testing:Testy/Ukazka 2>&1 | grep -E "error:|TEST"
           xcodebuild test-without-building -scheme Zapisnik -destination "id=$IPAD" -derivedDataPath dd \
             -resultBundlePath obrazovky.xcresult \
-            -only-testing:Obrazovky 2>&1 | grep -E "error:|Test Case|TEST|Fatal|crash"
+            -only-testing:Obrazovky 2>&1 | tee obrazovky.txt | grep -E "error:|Test Case|TEST|Fatal|crash"
       - name: Snímky
         if: ${{ !cancelled() }}
         working-directory: ${{ runner.temp }}/projekt
-        run: xcrun xcresulttool export attachments --path obrazovky.xcresult --output-path snimky
+        run: |
+          xcrun xcresulttool export attachments --path obrazovky.xcresult --output-path snimky
+          cp obrazovky.txt snimky/
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

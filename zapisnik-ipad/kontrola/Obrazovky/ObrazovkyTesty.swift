@@ -129,7 +129,11 @@ final class ObrazovkyTesty: XCTestCase {
         XCTAssertTrue(app.buttons["Zálohovat knihovnu"].waitForExistence(timeout: 5))
         snimek("9 nabídka zálohy")
         app.buttons["Zálohovat knihovnu"].tap()
-        Thread.sleep(forTimeInterval: 6)
+        let sheet = app.otherElements["ActivityListView"].firstMatch
+        let shown = sheet.waitForExistence(timeout: 40)
+        Thread.sleep(forTimeInterval: 3)
         snimek("10 sdílení zálohy")
+        print(app.debugDescription)
+        XCTAssertTrue(shown, "nabídka sdílení se neobjevila")
     }
 }

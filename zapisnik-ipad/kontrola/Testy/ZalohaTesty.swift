@@ -1,3 +1,4 @@
+import PDFKit
 import PencilKit
 import XCTest
 @testable import Zapisnik
@@ -64,6 +65,47 @@ final class ZalohaTesty: XCTestCase {
         // Druhá obnova téže zálohy už nic nepřidá.
         let again = try await Backup.restore(from: backup)
         XCTAssertEqual(again, Backup.Outcome(added: 0, copied: 0, unchanged: 4))
+    }
+
+    /// Export musí mít všechny stránky, text zůstat textem a poznámky být vidět.
+    func testExportPDF() async throws {
+        let folder = Folder(id: UUID(), name: "Předmět", createdAt: Date())
+        try Disk.saveFolders([folder])
+        let meta = try Disk.importPDF(from: Pomocne.pdf(["První strana", "Druhá strana"], name: "Výcuc: část 1/2"), folderID: folder.id)
+        let mark = Pomocne.tah(
+            from: CGPoint(x: 100, y: 600), to: CGPoint(x: 600, y: 600), type: .marker,
+            color: UIColor(red: 1, green: 0.84, blue: 0, alpha: 1), width: 20
+        )
+        try Disk.writeInk(PKDrawing(strokes: [mark]), of: meta.id, page: 1)
+
+        let url = try await PDFExporter.export(meta)
+        let exported = try XCTUnwrap(PDFDocument(url: url))
+        XCTAssertEqual(exported.pageCount, 2)
+        XCTAssertEqual(exported.page(at: 1)?.string?.trimmingCharacters(in: .whitespacesAndNewlines), "Druhá strana")
+        let size = try XCTUnwrap(exported.page(at: 1)).bounds(for: .mediaBox).size
+        XCTAssertEqual(size.width, 595, accuracy: 1)
+
+        func color(page: Int) throws -> [UInt8] {
+            let image = try XCTUnwrap(exported.page(at: page)).thumbnail(of: CGSize(width: 800, height: 1132), for: .mediaBox)
+            var pixel = [UInt8](repeating: 0, count: 4)
+            let source = try XCTUnwrap(image.cgImage)
+            let scale = CGFloat(source.width) / 800
+            pixel.withUnsafeMutableBytes { buffer in
+                let context = CGContext(
+                    data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+                )!
+                let x = 350 * scale, y = CGFloat(source.height) - 600 * scale
+                context.draw(source, in: CGRect(x: -x, y: -y, width: CGFloat(source.width), height: CGFloat(source.height)))
+            }
+            return pixel
+        }
+        let plain = try color(page: 0)
+        let marked = try color(page: 1)
+        print("MĚŘENÍ barvy v exportu: čistá strana \(plain), zvýrazněná \(marked)")
+        XCTAssertGreaterThan(plain[2], 240)
+        XCTAssertLessThan(marked[2], 200, "zvýraznění v exportu chybí")
+        XCTAssertGreaterThan(marked[0], 200)
     }
 
     func testCiziSoubor() async throws {

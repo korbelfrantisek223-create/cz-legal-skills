@@ -5,6 +5,7 @@ import AppleProductTypes
 
 let package = Package(
     name: "Zapisnik",
+    defaultLocalization: "cs",
     platforms: [
         .iOS("17.0")
     ],

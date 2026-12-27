@@ -13,7 +13,7 @@ struct FolderView: View {
     @State private var prompt: NamePrompt?
     @State private var deletion: DeleteRequest?
 
-    private let columns = [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 24)]
+    private let columns = [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 24, alignment: .top)]
 
     private var documents: [DocumentMeta] {
         store.documents(in: folder.id)
