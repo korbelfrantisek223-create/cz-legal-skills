@@ -18,9 +18,17 @@ Předměty, PDF, sešity a psaní Apple Pencilem. Zdarma, běží v aplikaci Swi
 - **…** nabízí přejmenování, smazání a export.
 - Ukládá se samo.
 
+## Hledání
+
+- Pole **Hledat ve všem** je na úvodní obrazovce. Prohledá názvy i text všech PDF.
+- Háčky, čárky, velká písmena ani koncovky nehrají roli: „nahrada skody“ najde i „náhradu škody“.
+- Klepnutím na výsledek otevřeš stránku s vyznačeným místem, šipkami přejdeš na další.
+- Skeny a rukopis se neprohledávají.
+
 ## Záloha
 
-Poznámky jsou **jen v tomhle iPadu**. Jednou za čas v dokumentu klepni na sdílení a ulož PDF na Disk.
-V exportovaném PDF poznámky vidíš, ale už je neupravíš.
+Poznámky jsou **jen v tomhle iPadu**. Na úvodní obrazovce klepni nahoře na **⋯ → Zálohovat knihovnu** a soubor ulož třeba na Disk.
 
-**Pozor:** před smazáním projektu, Swift Playground nebo nahráním nové verze vždy nejdřív exportuj.
+**Obnovit ze zálohy** nikdy nic nepřepíše. Přidá, co chybí, a u změněných dokumentů přidá starší verzi vedle.
+
+**Pozor:** před smazáním projektu, Swift Playground nebo nahráním nové verze vždy nejdřív zálohuj.
