@@ -98,27 +98,3 @@ jobs:
           name: snimky
           path: ${{ runner.temp }}/projekt/snimky
           retention-days: 3
-
-  pred-opravou:
-    name: Důkaz chyby Zpět na staré verzi
-    runs-on: macos-15-intel
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Test na staré verzi
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.45.0/xcodegen.zip
-          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
-          export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
-          mkdir -p "$RUNNER_TEMP/stara"
-          git archive 3514dea zapisnik-ipad/Zapisnik.swiftpm | tar -x -C "$RUNNER_TEMP/stara"
-          rm zapisnik-ipad/kontrola/Testy/*.swift
-          echo 'import XCTest' > zapisnik-ipad/kontrola/Testy/Prazdne.swift
-          zapisnik-ipad/kontrola/priprav.sh "$RUNNER_TEMP/stara/zapisnik-ipad/Zapisnik.swiftpm" "$RUNNER_TEMP/projekt"
-          cd "$RUNNER_TEMP/projekt"
-          id=$(xcrun simctl list devices available | grep -E "iPad \((A16|10th)" | head -1 | grep -oE "[0-9A-F-]{36}")
-          xcodebuild test -scheme Zapisnik -destination "id=$id" -derivedDataPath dd \
-            -only-testing:Obrazovky/ObrazovkyTesty/testZpetNevraciSmazaneCary 2>&1 \
-            | grep -E "error:|Test Case|TEST" || true
