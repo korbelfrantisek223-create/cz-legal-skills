@@ -1,36 +1,105 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Úvodní obrazovka: předměty.
 struct LibraryView: View {
     @EnvironmentObject private var store: LibraryStore
+    @EnvironmentObject private var search: SearchModel
+    @State private var path: [Folder] = []
+    @State private var opened: OpenRequest?
+    @State private var backup: ExportedFile?
+    @State private var isPickingBackup = false
     @State private var prompt: NamePrompt?
     @State private var deletion: DeleteRequest?
 
     private let columns = [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 24)]
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             content
                 .navigationTitle("Předměty")
                 .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        backupMenu
                         Button("Nový předmět", systemImage: "plus") {
                             askForNewFolder()
                         }
                     }
                 }
+                .searchable(
+                    text: $search.text,
+                    placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: "Hledat ve všem"
+                )
+                .autocorrectionDisabled()
                 .navigationDestination(for: Folder.self) { folder in
                     FolderView(folder: folder)
                 }
         }
+        .overlay {
+            if let progress = store.backupProgress {
+                BusyOverlay(title: progress)
+            }
+        }
+        .fullScreenCover(item: $opened) { request in
+            EditorScreen(request)
+        }
+        .sheet(item: $backup) { file in
+            ShareSheet(url: file.url) {
+                store.rememberBackup()
+            }
+        }
+        .fileImporter(isPresented: $isPickingBackup, allowedContentTypes: [.data]) { result in
+            switch result {
+            case .success(let url):
+                store.restoreBackup(from: url)
+            case .failure(let error):
+                store.errorMessage = "Soubor se nepodařilo otevřít. \(error.localizedDescription)"
+            }
+        }
         .namePrompt($prompt)
         .deleteAlert($deletion)
+        .infoAlert($store.infoMessage)
         .errorAlert($store.errorMessage)
+        .onChange(of: store.documents, initial: true) { _, documents in
+            search.update(with: documents)
+        }
+    }
+
+    private var backupMenu: some View {
+        Menu {
+            Section(backupNote) {
+                Button("Zálohovat knihovnu", systemImage: "square.and.arrow.up") {
+                    Task {
+                        if let url = await store.createBackup() {
+                            backup = ExportedFile(url: url)
+                        }
+                    }
+                }
+                .disabled(store.folders.isEmpty)
+                Button("Obnovit ze zálohy", systemImage: "square.and.arrow.down") {
+                    isPickingBackup = true
+                }
+            }
+        } label: {
+            Label("Záloha", systemImage: "ellipsis.circle")
+        }
+    }
+
+    private var backupNote: String {
+        guard let date = store.lastBackup else { return "Zatím bez zálohy" }
+        return "Poslední záloha \(Czech.date(date))"
     }
 
     @ViewBuilder
     private var content: some View {
-        if store.folders.isEmpty {
+        if !search.text.trimmingCharacters(in: .whitespaces).isEmpty {
+            SearchResultsView(
+                query: search.query,
+                open: { opened = $0 },
+                openFolder: { path = [$0] }
+            )
+        } else if store.folders.isEmpty {
             emptyState
         } else {
             grid

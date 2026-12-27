@@ -8,6 +8,7 @@ import PencilKit
 ///     Documents/Zapisnik/Dokumenty/<id>/meta.json údaje o dokumentu (+ záložní kopie)
 ///     Documents/Zapisnik/Dokumenty/<id>/source.pdf původní, nikdy neměněné PDF
 ///     Documents/Zapisnik/Dokumenty/<id>/ink/00000.drawing rukopis po stránkách
+///     Documents/Zapisnik/Dokumenty/<id>/text.json text PDF pro hledání, dá se vytvořit znovu
 ///
 /// Rukopis je oddělený od seznamů: i kdyby se seznam poškodil, dá se
 /// knihovna znovu sestavit ze složek na disku.
@@ -35,6 +36,10 @@ enum Disk {
         directory(of: id).appendingPathComponent("thumb.jpg")
     }
 
+    static func text(of id: UUID) -> URL {
+        directory(of: id).appendingPathComponent("text.json")
+    }
+
     static func inkDirectory(of id: UUID) -> URL {
         directory(of: id).appendingPathComponent("ink", isDirectory: true)
     }
@@ -49,6 +54,16 @@ enum Disk {
 
     static func makeDirectory(_ url: URL) throws {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+
+    /// Smaže zbytky exportů, importů a záloh z minulých spuštění.
+    static func cleanTemporaryFiles() {
+        let folder = FileManager.default.temporaryDirectory
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let ours = ["export-", "import-", "zaloha-", "kontrola-", "obnova-"]
+        for name in names where ours.contains(where: name.hasPrefix) {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
     }
 
     // MARK: JSON ve dvou kopiích
@@ -211,7 +226,7 @@ enum Disk {
     }
 
     /// Koordinované čtení zajistí, že se soubor z iCloudu nebo Disku nejdřív stáhne.
-    private static func coordinatedCopy(from source: URL, to target: URL) throws {
+    static func coordinatedCopy(from source: URL, to target: URL) throws {
         var coordinationError: NSError?
         var copyError: Error?
         NSFileCoordinator().coordinate(readingItemAt: source, options: [], error: &coordinationError) { url in

@@ -8,9 +8,16 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var folders: [Folder] = []
     @Published private(set) var documents: [DocumentMeta] = []
     @Published private(set) var isImporting = false
+    /// Popis právě běžící zálohy nebo obnovy.
+    @Published private(set) var backupProgress: String?
+    @Published private(set) var lastBackup = UserDefaults.standard.object(forKey: LibraryStore.lastBackupKey) as? Date
     @Published var errorMessage: String?
+    @Published var infoMessage: String?
+
+    private static let lastBackupKey = "posledniZaloha"
 
     init() {
+        Disk.cleanTemporaryFiles()
         load()
     }
 
@@ -79,6 +86,14 @@ final class LibraryStore: ObservableObject {
 
     // MARK: Dokumenty
 
+    func document(_ id: UUID) -> DocumentMeta? {
+        documents.first { $0.id == id }
+    }
+
+    func folderName(of document: DocumentMeta) -> String {
+        folders.first { $0.id == document.folderID }?.name ?? ""
+    }
+
     func documents(in folderID: UUID) -> [DocumentMeta] {
         documents
             .filter { $0.folderID == folderID }
@@ -139,6 +154,62 @@ final class LibraryStore: ObservableObject {
         }
         documents.removeAll { $0.id == document.id }
         return true
+    }
+
+    // MARK: Záloha
+
+    /// Vrátí hotový soubor se zálohou, nebo nil, když se nepovedla.
+    func createBackup() async -> URL? {
+        guard backupProgress == nil else { return nil }
+        backupProgress = "Zálohuji knihovnu…"
+        defer { backupProgress = nil }
+        do {
+            return try await Backup.create()
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Až když je soubor opravdu uložený nebo odeslaný.
+    func rememberBackup() {
+        let now = Date()
+        UserDefaults.standard.set(now, forKey: LibraryStore.lastBackupKey)
+        lastBackup = now
+    }
+
+    func restoreBackup(from url: URL) {
+        guard backupProgress == nil else { return }
+        let hasAccess = url.startAccessingSecurityScopedResource()
+        backupProgress = "Obnovuji ze zálohy…"
+        Task {
+            do {
+                let outcome = try await Backup.restore(from: url)
+                infoMessage = LibraryStore.describe(outcome)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            if hasAccess {
+                url.stopAccessingSecurityScopedResource()
+            }
+            // I po chybě: část dokumentů už mohla přibýt.
+            load()
+            backupProgress = nil
+        }
+    }
+
+    private static func describe(_ outcome: Backup.Outcome) -> String {
+        if outcome.added == 0, outcome.copied == 0 {
+            return "Všechno ze zálohy už v knihovně je."
+        }
+        var lines: [String] = []
+        if outcome.added > 0 {
+            lines.append("Přidáno: \(Czech.documents(outcome.added)).")
+        }
+        if outcome.copied > 0 {
+            lines.append("Od zálohy se změnilo: \(Czech.documents(outcome.copied)). Starší verze najdete vedle, mají v názvu „(ze zálohy)“.")
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: Import

@@ -43,6 +43,8 @@ final class PageView: UIView, PKCanvasViewDelegate {
 
     private let baseView = UIImageView()
     private let detailView = UIImageView()
+    private let hitsLayer = CAShapeLayer()
+    private let currentHitLayer = CAShapeLayer()
     private var inkScale: CGFloat = 0
 
     override init(frame: CGRect) {
@@ -59,6 +61,13 @@ final class PageView: UIView, PKCanvasViewDelegate {
         detailView.contentMode = .scaleToFill
         addSubview(baseView)
         addSubview(detailView)
+
+        hitsLayer.fillColor = UIColor.systemOrange.withAlphaComponent(0.22).cgColor
+        currentHitLayer.fillColor = UIColor.systemOrange.withAlphaComponent(0.28).cgColor
+        currentHitLayer.strokeColor = UIColor.systemOrange.cgColor
+        currentHitLayer.lineWidth = 1.5
+        layer.addSublayer(hitsLayer)
+        layer.addSublayer(currentHitLayer)
 
         canvas.delegate = self
         addSubview(canvas)
@@ -132,6 +141,7 @@ final class PageView: UIView, PKCanvasViewDelegate {
         requestedBaseDensity = 0
         baseView.image = nil
         clearDetail()
+        showHits([], current: [])
         pageIndex = -1
         show(PKDrawing())
     }
@@ -145,6 +155,24 @@ final class PageView: UIView, PKCanvasViewDelegate {
         detailView.frame = region
         detailRegion = region
         detailDensity = density
+    }
+
+    /// Vyznačí nálezy hledání. Jen na obrazovce, do dokumentu se nic nezapisuje.
+    func showHits(_ all: [CGRect], current: [CGRect]) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        hitsLayer.path = PageView.path(around: all)
+        currentHitLayer.path = PageView.path(around: current)
+        CATransaction.commit()
+    }
+
+    private static func path(around rects: [CGRect]) -> CGPath? {
+        guard !rects.isEmpty else { return nil }
+        let path = CGMutablePath()
+        for rect in rects {
+            path.addPath(UIBezierPath(roundedRect: rect.insetBy(dx: -2, dy: -1), cornerRadius: 3).cgPath)
+        }
+        return path
     }
 
     func clearDetail() {

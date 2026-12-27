@@ -30,6 +30,17 @@ enum PDFGeometry {
         ((page.rotation % 360) + 360) % 360
     }
 
+    /// Převod z vlastních souřadnic stránky PDF do jednotek rukopisu.
+    static func toInk(_ page: PDFPage, size: PageSize) -> CGAffineTransform {
+        guard let cgPage = page.pageRef else { return .identity }
+        let rect = CGRect(origin: .zero, size: size.cgSize)
+        let scale = InkSpace.pageWidth / size.cgSize.width
+        return cgPage
+            .getDrawingTransform(.cropBox, rect: rect, rotate: 0, preserveAspectRatio: true)
+            .concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: size.cgSize.height))
+            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+    }
+
     private static func size(of page: PDFPage) -> PageSize {
         let box = PDFGeometry.box(of: page)
         guard box.width > 1, box.height > 1 else { return .a4 }

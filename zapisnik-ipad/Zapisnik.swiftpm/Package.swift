@@ -13,8 +13,8 @@ let package = Package(
             name: "Zapisnik",
             targets: ["AppModule"],
             bundleIdentifier: "cz.zapisnik.ipad",
-            displayVersion: "1.0",
-            bundleVersion: "1",
+            displayVersion: "2.1",
+            bundleVersion: "3",
             appIcon: .placeholder(icon: .pencil),
             accentColor: .presetColor(.blue),
             supportedDeviceFamilies: [

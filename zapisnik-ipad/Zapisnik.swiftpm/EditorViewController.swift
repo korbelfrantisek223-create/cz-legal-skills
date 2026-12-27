@@ -2,6 +2,14 @@ import UIKit
 import Combine
 import PencilKit
 
+/// Hledaný text a pozice mezi nálezy v otevřeném dokumentu.
+struct FindState: Equatable {
+    let text: String
+    /// Než se nálezy spočítají, je prázdný.
+    var index: Int?
+    var total = 0
+}
+
 /// Stav editoru pro lištu ve SwiftUI.
 @MainActor
 final class EditorState: ObservableObject {
@@ -10,6 +18,7 @@ final class EditorState: ObservableObject {
     @Published var canUndo = false
     @Published var canRedo = false
     @Published var errorMessage: String?
+    @Published var find: FindState?
     weak var controller: EditorViewController?
 
     init(meta: DocumentMeta) {
@@ -74,6 +83,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
     private var toolSession = 0
     private var lastErase: (page: Int, session: Int)?
     private var reportedMissingPDF = false
+    private var hits: [PlacedHit] = []
+    private var currentHit = 0
+    private var finding: Task<Void, Never>?
     private var isClosed = false
 
     // MARK: Životní cyklus
@@ -212,6 +224,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
         NotificationCenter.default.removeObserver(self)
         NSObject.cancelPreviousPerformRequests(withTarget: self)
         renderer.cancelAll()
+        finding?.cancel()
         steps.removeAllActions()
         for pageView in Array(live.values) + pool {
             detachFromTools(pageView)
@@ -343,6 +356,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
         }
         isRelayouting = false
         viewportChanged()
+        if isFirst {
+            revealCurrentHit()
+        }
     }
 
     /// Posouvá a přibližuje jen prst (nebo trackpad), nikdy Apple Pencil.
@@ -471,6 +487,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
         )
         live[page] = pageView
         content.addSubview(pageView)
+        showHits(on: pageView)
         requestBase(for: pageView)
     }
 
@@ -725,6 +742,88 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
         guard writingPage == nil, steps.canRedo else { return }
         steps.redo()
         refreshUndoButtons()
+    }
+
+    // MARK: Nálezy hledání
+
+    func startFinding(_ query: SearchQuery) {
+        let meta = self.meta
+        let first = visiblePage
+        finding = Task { [weak self] in
+            self?.state.find = FindState(text: query.text)
+            // Nejdřív otevřená stránka, ať je nález vidět hned.
+            let near = await HitLocator.locate(query, in: meta, pages: [first])
+            guard !Task.isCancelled else { return }
+            if !near.isEmpty {
+                self?.showHits(near, at: 0)
+            }
+            let pages = await SearchIndex.shared.pages(matching: query, in: meta.id)
+            let all = await HitLocator.locate(query, in: meta, pages: pages)
+            guard !Task.isCancelled, let self else { return }
+            guard let index = all.firstIndex(where: { $0.page >= first }) ?? all.indices.first else {
+                if near.isEmpty { self.stopFinding() }
+                return
+            }
+            self.hits = all
+            self.currentHit = index
+            self.state.find = FindState(text: query.text, index: index, total: all.count)
+            self.live.values.forEach(self.showHits(on:))
+            if near.isEmpty { self.revealCurrentHit() }
+        }
+    }
+
+    private func showHits(_ found: [PlacedHit], at index: Int) {
+        hits = found
+        currentHit = index
+        live.values.forEach(showHits(on:))
+        revealCurrentHit()
+    }
+
+    func showHit(offsetBy step: Int) {
+        guard !hits.isEmpty, state.find?.index != nil else { return }
+        currentHit = (currentHit + step + hits.count) % hits.count
+        state.find?.index = currentHit
+        live.values.forEach(showHits(on:))
+        revealCurrentHit()
+    }
+
+    func stopFinding() {
+        finding?.cancel()
+        finding = nil
+        hits = []
+        state.find = nil
+        live.values.forEach(showHits(on:))
+    }
+
+    private func showHits(on pageView: PageView) {
+        var others: [CGRect] = []
+        var current: [CGRect] = []
+        for (index, hit) in hits.enumerated() where hit.page == pageView.pageIndex {
+            if index == currentHit {
+                current += hit.rects
+            } else {
+                others += hit.rects
+            }
+        }
+        pageView.showHits(others, current: current)
+    }
+
+    /// Posune dokument, jen když nález není dobře vidět.
+    private func revealCurrentHit() {
+        guard laidOutSize != .zero, hits.indices.contains(currentHit) else { return }
+        let hit = hits[currentHit]
+        guard frames.indices.contains(hit.page), let rect = hit.rects.first else { return }
+        let target = rect.offsetBy(dx: frames[hit.page].minX, dy: frames[hit.page].minY)
+        let visible = visibleRect
+        let comfortable = visible.insetBy(dx: 0, dy: visible.height * 0.15)
+        guard !comfortable.contains(CGPoint(x: target.midX, y: target.midY)) else { return }
+        let zoom = scroller.zoomScale
+        let x = visible.minX <= target.minX && visible.maxX >= target.maxX
+            ? scroller.contentOffset.x
+            : target.midX * zoom - scroller.bounds.width / 2
+        let y = target.midY * zoom - scroller.bounds.height / 3
+        let isNear = abs(target.midY - visible.midY) < visible.height * 2
+        scroller.setContentOffset(clamped(CGPoint(x: x, y: y)), animated: isNear)
     }
 
     // MARK: Nová stránka

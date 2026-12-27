@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Otevřený dokument přes celou obrazovku.
 struct EditorScreen: View {
-    let document: DocumentMeta
+    private let document: DocumentMeta
+    private let query: SearchQuery?
 
     @EnvironmentObject private var store: LibraryStore
     @Environment(\.dismiss) private var dismiss
@@ -12,8 +13,13 @@ struct EditorScreen: View {
     @State private var exported: ExportedFile?
     @State private var closingFailed = false
 
-    init(document: DocumentMeta) {
+    init(_ request: OpenRequest) {
+        var document = request.document
+        if let page = request.page, document.pages.indices.contains(page) {
+            document.lastPage = page
+        }
         self.document = document
+        query = request.query
         _state = StateObject(wrappedValue: EditorState(meta: document))
     }
 
@@ -47,8 +53,19 @@ struct EditorScreen: View {
     }
 
     private var editor: some View {
-        EditorContainer(document: document, state: state, store: store)
+        EditorContainer(document: document, query: query, state: state, store: store)
             .ignoresSafeArea(edges: .bottom)
+            .overlay(alignment: .top) {
+                if let find = state.find {
+                    FindBar(
+                        find: find,
+                        previous: { state.controller?.showHit(offsetBy: -1) },
+                        next: { state.controller?.showHit(offsetBy: 1) },
+                        close: { state.controller?.stopFinding() }
+                    )
+                    .padding(.top, 12)
+                }
+            }
     }
 
     // MARK: Lišta
@@ -155,6 +172,7 @@ struct EditorScreen: View {
 /// Most mezi SwiftUI a editorem v UIKitu.
 private struct EditorContainer: UIViewControllerRepresentable {
     let document: DocumentMeta
+    let query: SearchQuery?
     let state: EditorState
     let store: LibraryStore
 
@@ -164,6 +182,9 @@ private struct EditorContainer: UIViewControllerRepresentable {
             try store.save(meta)
         }
         state.controller = controller
+        if let query {
+            controller.startFinding(query)
+        }
         return controller
     }
 

@@ -72,6 +72,29 @@ private struct ErrorAlertModifier: ViewModifier {
     }
 }
 
+private struct InfoAlertModifier: ViewModifier {
+    @Binding var message: String?
+
+    func body(content: Content) -> some View {
+        content.alert("Hotovo", isPresented: isPresented, presenting: message) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { text in
+            Text(text)
+        }
+    }
+
+    private var isPresented: Binding<Bool> {
+        Binding(
+            get: { message != nil },
+            set: { shown in
+                if !shown {
+                    message = nil
+                }
+            }
+        )
+    }
+}
+
 // MARK: Potvrzení smazání
 
 struct DeleteRequest {
@@ -115,6 +138,10 @@ extension View {
         modifier(ErrorAlertModifier(message: message))
     }
 
+    func infoAlert(_ message: Binding<String?>) -> some View {
+        modifier(InfoAlertModifier(message: message))
+    }
+
     func deleteAlert(_ request: Binding<DeleteRequest?>) -> some View {
         modifier(DeleteAlertModifier(request: request))
     }
@@ -131,9 +158,18 @@ struct ExportedFile: Identifiable {
 /// Systémová nabídka sdílení (Disk Google, Soubory, AirDrop…).
 struct ShareSheet: UIViewControllerRepresentable {
     let url: URL
+    /// Zavolá se, jen když uživatel soubor opravdu uložil nebo odeslal.
+    var onCompleted: () -> Void = {}
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        let onCompleted = self.onCompleted
+        controller.completionWithItemsHandler = { _, completed, _, _ in
+            if completed {
+                onCompleted()
+            }
+        }
+        return controller
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

@@ -1,0 +1,45 @@
+# Projekt jen pro kontrolu na Macu u GitHubu, do iPadu nepatří.
+name: Kontrola
+options:
+  bundleIdPrefix: cz.zapisnik
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  SWIFT_VERSION: "5.0"
+  CODE_SIGNING_ALLOWED: "NO"
+  TARGETED_DEVICE_FAMILY: "2"
+targets:
+  Zapisnik:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: ["Package.swift"]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: cz.zapisnik.ipad
+      GENERATE_INFOPLIST_FILE: "YES"
+      INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+      INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown"
+  Testy:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Testy]
+    dependencies: [{target: Zapisnik}]
+    settings:
+      GENERATE_INFOPLIST_FILE: "YES"
+  Obrazovky:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Obrazovky]
+    dependencies: [{target: Zapisnik}]
+    settings:
+      GENERATE_INFOPLIST_FILE: "YES"
+schemes:
+  Zapisnik:
+    build:
+      targets: {Zapisnik: all, Testy: [test], Obrazovky: [test]}
+    test:
+      targets:
+        - {name: Testy, parallelizable: false}
+        - {name: Obrazovky, parallelizable: false}

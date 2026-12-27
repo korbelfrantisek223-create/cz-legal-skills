@@ -37,7 +37,7 @@ struct FolderView: View {
                 onCompletion: importFiles
             )
             .fullScreenCover(item: $openDocument) { document in
-                EditorScreen(document: document)
+                EditorScreen(OpenRequest(document: document))
             }
             .sheet(item: $exported) { file in
                 ShareSheet(url: file.url)
