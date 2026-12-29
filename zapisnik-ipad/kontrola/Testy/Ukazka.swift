@@ -30,7 +30,7 @@ final class Ukazka: XCTestCase {
         )
         _ = try Disk.importPDF(from: Pomocne.pdf([""], name: "Naskenovaná kniha"), folderID: criminal.id)
         _ = try Disk.importPDF(from: Pomocne.pdf(["Nájemní smlouva\n\nČl. I Předmět nájmu"], name: "Nájemní smlouva"), folderID: office.id)
-        let index = Disk.loadDocuments().map(\.name).sorted()
+        let index = Set(Disk.loadDocuments().map(\.name))
         XCTAssertEqual(index, ["Nájemní smlouva", "Naskenovaná kniha", "Trestní právo III", "Závazky – výcuc"])
     }
 }
