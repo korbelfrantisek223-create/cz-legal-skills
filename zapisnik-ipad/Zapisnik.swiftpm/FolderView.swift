@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Obsah jednoho předmětu: PDF a sešity.
+/// Obsah jednoho předmětu nebo spisu: PDF a sešity.
 struct FolderView: View {
     let folder: Folder
 
@@ -115,7 +115,9 @@ struct FolderView: View {
     private func card(for document: DocumentMeta) -> some View {
         DocumentCard(
             document: document,
-            otherFolders: store.sortedFolders.filter { $0.id != folder.id },
+            // Nejdřív složky ze stejné části knihovny.
+            otherFolders: (store.folders(in: folder.area) + store.folders(in: folder.area.other))
+                .filter { $0.id != folder.id },
             open: { openDocument = document },
             export: { export(document) },
             rename: { askForRename(document) },
@@ -215,7 +217,7 @@ private struct DocumentCard: View {
 }
 
 /// Náhled první stránky.
-private struct DocumentCover: View {
+struct DocumentCover: View {
     let document: DocumentMeta
     @State private var image: UIImage?
 

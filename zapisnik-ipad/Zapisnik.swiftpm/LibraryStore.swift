@@ -59,23 +59,34 @@ final class LibraryStore: ObservableObject {
         folders.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    func createFolder(named name: String) {
-        let folder = Folder(id: UUID(), name: name, createdAt: Date())
-        replaceFolders(folders + [folder], failure: "Předmět se nepodařilo vytvořit")
+    func folders(in area: Area) -> [Folder] {
+        sortedFolders.filter { $0.area == area }
+    }
+
+    func createFolder(named name: String, in area: Area) {
+        let folder = Folder(id: UUID(), name: name, createdAt: Date(), area: area)
+        replaceFolders(folders + [folder], failure: "Složku se nepodařilo vytvořit")
+    }
+
+    func move(_ folder: Folder, to area: Area) {
+        var updated = folders
+        guard let index = updated.firstIndex(where: { $0.id == folder.id }) else { return }
+        updated[index].area = area
+        replaceFolders(updated, failure: "Složku se nepodařilo přesunout")
     }
 
     func rename(_ folder: Folder, to name: String) {
         var updated = folders
         guard let index = updated.firstIndex(where: { $0.id == folder.id }) else { return }
         updated[index].name = name
-        replaceFolders(updated, failure: "Předmět se nepodařilo přejmenovat")
+        replaceFolders(updated, failure: "Složku se nepodařilo přejmenovat")
     }
 
     func delete(_ folder: Folder) {
         for document in documents where document.folderID == folder.id {
             guard delete(document) else { return }
         }
-        replaceFolders(folders.filter { $0.id != folder.id }, failure: "Předmět se nepodařilo smazat")
+        replaceFolders(folders.filter { $0.id != folder.id }, failure: "Složku se nepodařilo smazat")
     }
 
     private func replaceFolders(_ updated: [Folder], failure: String) {
@@ -92,6 +103,17 @@ final class LibraryStore: ObservableObject {
 
     func folderName(of document: DocumentMeta) -> String {
         folders.first { $0.id == document.folderID }?.name ?? ""
+    }
+
+    /// Naposledy otevřené dokumenty z jedné části, nejnovější první.
+    func recentDocuments(in area: Area, limit: Int) -> [DocumentMeta] {
+        let ids = Set(folders.filter { $0.area == area }.map(\.id))
+        return Array(
+            documents
+                .filter { ids.contains($0.folderID) && $0.openedAt != nil }
+                .sorted { ($0.openedAt ?? .distantPast) > ($1.openedAt ?? .distantPast) }
+                .prefix(limit)
+        )
     }
 
     func documents(in folderID: UUID) -> [DocumentMeta] {

@@ -46,9 +46,29 @@ jobs:
           done
 
   testy:
-    name: Testy na iPadu v simulátoru
-    # Macy s čipem Apple bývají u GitHubu obsazené.
-    runs-on: macos-15-intel
+    name: ${{ matrix.cast.nazev }} v simulátoru iPadu
+    strategy:
+      fail-fast: false
+      matrix:
+        # Každá část na vlastním Macu, ať se na výsledek čeká co nejkratší dobu.
+        cast:
+          - nazev: Výpočty
+            testy: >-
+              -only-testing:Testy/HledaniTesty
+              -only-testing:Testy/ZalohaTesty
+              -only-testing:Testy/OknaTesty
+          - nazev: Psaní a hledání
+            snimky: psani
+            testy: >-
+              -only-testing:Obrazovky/ObrazovkyTesty/testZpetNevraciSmazaneCary
+              -only-testing:Obrazovky/ObrazovkyTesty/testHledani
+          - nazev: Okna a knihovna
+            snimky: okna
+            testy: >-
+              -only-testing:Obrazovky/ObrazovkyTesty/testDveOkna
+              -only-testing:Obrazovky/ObrazovkyTesty/testKancelar
+              -only-testing:Obrazovky/ObrazovkyTesty/testZaloha
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -71,32 +91,27 @@ jobs:
           set -o pipefail
           xcodebuild build-for-testing -scheme Zapisnik -destination "id=$IPAD" -derivedDataPath dd 2>&1 \
             | grep -E "error|warning:|BUILD" | sort -u
-      - name: Hledání a záloha
-        working-directory: ${{ runner.temp }}/projekt
-        run: |
-          set -o pipefail
-          xcodebuild test-without-building -scheme Zapisnik -destination "id=$IPAD" -derivedDataPath dd \
-            -only-testing:Testy/HledaniTesty -only-testing:Testy/ZalohaTesty 2>&1 \
-            | grep -E "error:|Test Case|MĚŘENÍ|HLÁŠENÍ|TEST|Fatal|crash"
-      - name: Obrazovky
-        if: ${{ !cancelled() }}
+      - name: Ukázková knihovna
+        if: ${{ matrix.cast.snimky }}
         working-directory: ${{ runner.temp }}/projekt
         run: |
           set -o pipefail
           xcodebuild test-without-building -scheme Zapisnik -destination "id=$IPAD" -derivedDataPath dd \
             -only-testing:Testy/Ukazka 2>&1 | grep -E "error:|TEST"
-          xcodebuild test-without-building -scheme Zapisnik -destination "id=$IPAD" -derivedDataPath dd \
-            -resultBundlePath obrazovky.xcresult \
-            -only-testing:Obrazovky 2>&1 | tee obrazovky.txt | grep -E "error:|Test Case|TEST|Fatal|crash"
-      - name: Snímky
-        if: ${{ !cancelled() }}
+      - name: Testy
         working-directory: ${{ runner.temp }}/projekt
         run: |
-          xcrun xcresulttool export attachments --path obrazovky.xcresult --output-path snimky
-          cp obrazovky.txt snimky/
+          set -o pipefail
+          xcodebuild test-without-building -scheme Zapisnik -destination "id=$IPAD" -derivedDataPath dd \
+            -resultBundlePath vysledek.xcresult ${{ matrix.cast.testy }} 2>&1 \
+            | grep -E "error:|Test Case|MĚŘENÍ|HLÁŠENÍ|TEST|Fatal|crash"
+      - name: Snímky
+        if: ${{ !cancelled() && matrix.cast.snimky }}
+        working-directory: ${{ runner.temp }}/projekt
+        run: xcrun xcresulttool export attachments --path vysledek.xcresult --output-path snimky
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.cast.snimky }}
         with:
-          name: snimky
+          name: snimky-${{ matrix.cast.snimky }}
           path: ${{ runner.temp }}/projekt/snimky
           retention-days: 3

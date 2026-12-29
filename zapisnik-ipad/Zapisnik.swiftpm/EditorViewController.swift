@@ -20,6 +20,10 @@ final class EditorState: ObservableObject {
     @Published var errorMessage: String?
     @Published var find: FindState?
     weak var controller: EditorViewController?
+    /// Uživatel v tomhle okně začal psát nebo posouvat.
+    var onActivity: (() -> Void)?
+    /// Začátek a konec tahu, aby se mezitím nehýbalo druhé okno.
+    var onWriting: ((Bool) -> Void)?
 
     init(meta: DocumentMeta) {
         pageCount = meta.pages.count
@@ -59,7 +63,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
 
     private let ink: InkStore
     private let renderer: PageRenderer
-    private let toolPicker = EditorViewController.makeToolPicker()
+    private let toolPicker: PKToolPicker
     private let steps = UndoManager()
 
     private let scroller = UIScrollView()
@@ -87,12 +91,20 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
     private var currentHit = 0
     private var finding: Task<Void, Never>?
     private var isClosed = false
+    private var isNeighbourWriting = false
 
     // MARK: Životní cyklus
 
-    init(meta: DocumentMeta, state: EditorState, saveMeta: @escaping (DocumentMeta) throws -> Void) {
+    /// Paletka je pro obě okna společná, takže v obou píše stejný nástroj.
+    init(
+        meta: DocumentMeta,
+        state: EditorState,
+        toolPicker: PKToolPicker,
+        saveMeta: @escaping (DocumentMeta) throws -> Void
+    ) {
         self.meta = meta
         self.state = state
+        self.toolPicker = toolPicker
         self.saveMeta = saveMeta
         visiblePage = state.currentPage
         ink = InkStore(documentID: meta.id)
@@ -109,6 +121,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .secondarySystemBackground
+        view.clipsToBounds = true
         ink.onError = { [weak self] message in
             self?.report(message)
         }
@@ -194,6 +207,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
 
         var updated = meta
         updated.lastPage = visiblePage
+        updated.openedAt = Date()
         if ink.hasChanges {
             updated.modifiedAt = Date()
         }
@@ -219,6 +233,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
     /// Volá se při zavření editoru, až když je vše uložené.
     func close() {
         guard !isClosed else { return }
+        if writingPage != nil {
+            endWriting()
+        }
         saveEverything()
         isClosed = true
         NotificationCenter.default.removeObserver(self)
@@ -242,7 +259,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
 
     // MARK: Nástroje
 
-    private static func makeToolPicker() -> PKToolPicker {
+    static func makeToolPicker() -> PKToolPicker {
         let picker = systemToolPicker()
         picker.colorUserInterfaceStyle = .light
         picker.showsDrawingPolicyControls = false
@@ -427,6 +444,22 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard !isRelayouting else { return }
         viewportChanged()
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        activate()
+    }
+
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        activate()
+    }
+
+    /// Od teď sem míří Zpět a Znovu.
+    private func activate() {
+        state.onActivity?()
+        if !isClosed, !isFirstResponder, !live.values.contains(where: { $0.canvas.isFirstResponder }) {
+            becomeFirstResponder()
+        }
     }
 
     private func viewportChanged() {
@@ -628,6 +661,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
     func pageViewDidBeginTool(_ pageView: PageView) {
         toolSession += 1
         writingPage = pageView
+        state.onActivity?()
         lockScrolling(true)
         watchWriting()
     }
@@ -647,6 +681,18 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
 
     /// Během psaní dlaň stránkou nepohne.
     private func lockScrolling(_ locked: Bool) {
+        state.onWriting?(locked)
+        updateScrollingLock()
+    }
+
+    /// V druhém okně se právě píše, dlaň může ležet i tady.
+    func setNeighbourWriting(_ isWriting: Bool) {
+        isNeighbourWriting = isWriting
+        updateScrollingLock()
+    }
+
+    private func updateScrollingLock() {
+        let locked = writingPage != nil || isNeighbourWriting
         if locked, scroller.isDecelerating {
             scroller.setContentOffset(scroller.contentOffset, animated: false)
         }

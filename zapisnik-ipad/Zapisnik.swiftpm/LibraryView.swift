@@ -1,10 +1,11 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Úvodní obrazovka: předměty.
+/// Úvodní obrazovka: Studium a Kancelář.
 struct LibraryView: View {
     @EnvironmentObject private var store: LibraryStore
     @EnvironmentObject private var search: SearchModel
+    @AppStorage("castKnihovny") private var area = Area.study
     @State private var path: [Folder] = []
     @State private var opened: OpenRequest?
     @State private var backup: ExportedFile?
@@ -13,15 +14,16 @@ struct LibraryView: View {
     @State private var deletion: DeleteRequest?
 
     private let columns = [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 24, alignment: .top)]
+    private let recentColumns = [GridItem(.adaptive(minimum: 240, maximum: 380), spacing: 16)]
 
     var body: some View {
         NavigationStack(path: $path) {
             content
-                .navigationTitle("Předměty")
+                .navigationTitle("Zápisník")
                 .toolbar {
                     ToolbarItemGroup(placement: .primaryAction) {
                         backupMenu
-                        Button("Nový předmět", systemImage: "plus") {
+                        Button(area.newFolderTitle, systemImage: "plus") {
                             askForNewFolder()
                         }
                     }
@@ -99,50 +101,103 @@ struct LibraryView: View {
                 open: { opened = $0 },
                 openFolder: { path = [$0] }
             )
-        } else if store.folders.isEmpty {
-            emptyState
         } else {
-            grid
+            library
+        }
+    }
+
+    private var library: some View {
+        let folders = store.folders(in: area)
+        return VStack(spacing: 0) {
+            Picker("Část knihovny", selection: $area) {
+                ForEach(Area.allCases) { area in
+                    Text(area.title).tag(area)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 360)
+            .padding(.vertical, 12)
+
+            if folders.isEmpty {
+                emptyState
+                    .frame(maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        recent
+                        heading(area.foldersTitle)
+                        grid(of: folders)
+                    }
+                    .padding(24)
+                }
+            }
+        }
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title)
+            .font(.title2.bold())
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    // MARK: Pokračovat
+
+    @ViewBuilder
+    private var recent: some View {
+        let documents = store.recentDocuments(in: area, limit: 3)
+        if !documents.isEmpty {
+            heading("Pokračovat")
+            LazyVGrid(columns: recentColumns, spacing: 16) {
+                ForEach(documents) { document in
+                    RecentCard(document: document, folder: store.folderName(of: document)) {
+                        opened = OpenRequest(document: document)
+                    }
+                }
+            }
+            .padding(.bottom, 20)
         }
     }
 
     private var emptyState: some View {
         ContentUnavailableView {
-            Label("Zatím žádné předměty", systemImage: "folder")
+            Label(area == .study ? "Zatím žádné předměty" : "Zatím žádné spisy", systemImage: "folder")
         } description: {
-            Text("Založte si předmět a do něj vložte PDF nebo sešit.")
+            Text(
+                area == .study
+                    ? "Založte si předmět a do něj vložte PDF nebo sešit."
+                    : "Založte si spis a do něj vložte PDF nebo sešit."
+            )
         } actions: {
-            Button("Nový předmět") {
+            Button(area.newFolderTitle) {
                 askForNewFolder()
             }
             .buttonStyle(.borderedProminent)
         }
     }
 
-    private var grid: some View {
-        ScrollView {
-            LazyVGrid(columns: columns, spacing: 28) {
-                ForEach(store.sortedFolders) { folder in
-                    FolderCard(
-                        folder: folder,
-                        count: store.documents(in: folder.id).count,
-                        rename: { askForRename(folder) },
-                        delete: { askForDeletion(folder) }
-                    )
-                }
+    private func grid(of folders: [Folder]) -> some View {
+        LazyVGrid(columns: columns, spacing: 28) {
+            ForEach(folders) { folder in
+                FolderCard(
+                    folder: folder,
+                    count: store.documents(in: folder.id).count,
+                    rename: { askForRename(folder) },
+                    move: { store.move(folder, to: folder.area.other) },
+                    delete: { askForDeletion(folder) }
+                )
             }
-            .padding(24)
         }
     }
 
     private func askForNewFolder() {
-        prompt = NamePrompt(title: "Nový předmět", confirm: "Vytvořit", initial: "") { name in
-            store.createFolder(named: name)
+        let area = self.area
+        prompt = NamePrompt(title: area.newFolderTitle, confirm: "Vytvořit", initial: "") { name in
+            store.createFolder(named: name, in: area)
         }
     }
 
     private func askForRename(_ folder: Folder) {
-        prompt = NamePrompt(title: "Přejmenovat předmět", confirm: "Uložit", initial: folder.name) { name in
+        prompt = NamePrompt(title: "Přejmenovat", confirm: "Uložit", initial: folder.name) { name in
             store.rename(folder, to: name)
         }
     }
@@ -150,11 +205,46 @@ struct LibraryView: View {
     private func askForDeletion(_ folder: Folder) {
         let count = store.documents(in: folder.id).count
         let contents = count == 0
-            ? "Předmět je prázdný."
+            ? "Složka je prázdná."
             : "Smaže se i všechno uvnitř (\(Czech.documents(count))) včetně poznámek. Nejde to vrátit."
-        deletion = DeleteRequest(title: "Smazat předmět „\(folder.name)“?", message: contents) {
+        deletion = DeleteRequest(title: "Smazat „\(folder.name)“?", message: contents) {
             store.delete(folder)
         }
+    }
+}
+
+/// Naposledy otevřený dokument, klepnutím se pokračuje na stejné straně.
+private struct RecentCard: View {
+    let document: DocumentMeta
+    let folder: String
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 14) {
+                DocumentCover(document: document)
+                    .frame(width: 54)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(document.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Text(folder)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Text("Strana \(document.lastPage + 1) z \(document.pages.count)")
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundStyle(.tint)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Pokračovat: \(document.name), strana \(document.lastPage + 1)")
     }
 }
 
@@ -162,6 +252,7 @@ private struct FolderCard: View {
     let folder: Folder
     let count: Int
     let rename: () -> Void
+    let move: () -> Void
     let delete: () -> Void
 
     var body: some View {
@@ -194,6 +285,7 @@ private struct FolderCard: View {
     @ViewBuilder
     private var actions: some View {
         Button("Přejmenovat", systemImage: "pencil", action: rename)
+        Button(folder.area == .study ? "Přesunout do Kanceláře" : "Přesunout do Studia", systemImage: "arrow.left.arrow.right", action: move)
         Button("Smazat", systemImage: "trash", role: .destructive, action: delete)
     }
 }

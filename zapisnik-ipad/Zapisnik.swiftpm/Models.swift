@@ -1,11 +1,48 @@
 import Foundation
 import CoreGraphics
 
-/// Předmět – složka v knihovně.
+/// Část knihovny: škola, nebo práce.
+enum Area: String, Codable, Hashable, CaseIterable, Identifiable {
+    case study = "studium"
+    case office = "kancelar"
+
+    var id: String { rawValue }
+
+    var title: String {
+        self == .study ? "Studium" : "Kancelář"
+    }
+
+    /// Jak se v téhle části říká složkám.
+    var foldersTitle: String {
+        self == .study ? "Předměty" : "Spisy"
+    }
+
+    var newFolderTitle: String {
+        self == .study ? "Nový předmět" : "Nový spis"
+    }
+
+    var other: Area {
+        self == .study ? .office : .study
+    }
+}
+
+/// Předmět nebo spis – složka v knihovně.
 struct Folder: Codable, Identifiable, Hashable {
     var id: UUID
     var name: String
     var createdAt: Date
+    var area: Area = .study
+}
+
+extension Folder {
+    /// Knihovny z verzí bez Kanceláře patří celé do Studia.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        createdAt = try values.decode(Date.self, forKey: .createdAt)
+        area = (try? values.decode(Area.self, forKey: .area)) ?? .study
+    }
 }
 
 enum DocumentKind: String, Codable, Hashable {
@@ -53,6 +90,8 @@ struct DocumentMeta: Codable, Identifiable, Hashable {
     var createdAt: Date
     var modifiedAt: Date
     var lastPage: Int
+    /// Kdy byl dokument naposledy otevřený, pro řadu Pokračovat.
+    var openedAt: Date?
 }
 
 /// Hlášení chyb srozumitelná uživateli.

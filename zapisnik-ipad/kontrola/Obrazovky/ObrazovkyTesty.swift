@@ -6,6 +6,7 @@ final class ObrazovkyTesty: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
         app.launch()
     }
 
@@ -21,12 +22,20 @@ final class ObrazovkyTesty: XCTestCase {
     }
 
     private func cara(_ y: Double) {
-        bod(0.25, y).press(forDuration: 0.05, thenDragTo: bod(0.7, y), withVelocity: .default, thenHoldForDuration: 0)
+        cara(y, from: 0.25, to: 0.7)
+    }
+
+    private func cara(_ y: Double, from: Double, to: Double) {
+        bod(from, y).press(forDuration: 0.05, thenDragTo: bod(to, y), withVelocity: .default, thenHoldForDuration: 0)
         Thread.sleep(forTimeInterval: 0.5)
     }
 
     /// Je v daném místě obrazovky vodorovná černá čára?
     private func jeCara(_ y: Double) -> Bool {
+        jeCara(y, from: 0.32, to: 0.62)
+    }
+
+    private func jeCara(_ y: Double, from: Double, to: Double) -> Bool {
         let image = XCUIScreen.main.screenshot().image.cgImage!
         let width = image.width, height = image.height
         var pixels = [UInt8](repeating: 255, count: width * height)
@@ -38,7 +47,7 @@ final class ObrazovkyTesty: XCTestCase {
         let row = Int(y * Double(height))
         var dark = 0
         for step in 0..<20 {
-            let x = Int((0.32 + 0.3 * Double(step) / 20) * Double(width))
+            let x = Int((from + (to - from) * Double(step) / 20) * Double(width))
             if (row - 25...row + 25).contains(where: { pixels[$0 * width + x] < 90 }) { dark += 1 }
         }
         return dark > 14
@@ -124,6 +133,90 @@ final class ObrazovkyTesty: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '6 z '")).firstMatch.exists)
     }
 
+    /// Zákon vlevo, poznámky vpravo; psát jde do obou a Zpět patří oknu, kde se psalo.
+    func testDveOkna() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.buttons["Občanské právo"].firstMatch.tap()
+        app.buttons["Závazky – výcuc"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Dvě okna"].waitForExistence(timeout: 10))
+        app.buttons["Dvě okna"].tap()
+        XCTAssertTrue(app.buttons["Nový linkovaný sešit"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        snimek("11 výběr druhého okna")
+        app.buttons["Nový linkovaný sešit"].tap()
+        XCTAssertTrue(app.buttons["Zavřít okno"].firstMatch.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+
+        // Vpravo dvě čáry, vlevo jedna.
+        let left = (0.1, 0.4), right = (0.6, 0.9)
+        func leva(_ y: Double) -> Bool { jeCara(y, from: 0.14, to: 0.36) }
+        func prava(_ y: Double) -> Bool { jeCara(y, from: 0.64, to: 0.86) }
+        cara(0.4, from: right.0, to: right.1)
+        cara(0.5, from: right.0, to: right.1)
+        cara(0.655, from: left.0, to: left.1)
+        snimek("12 dvě okna")
+        XCTAssertEqual([prava(0.4), prava(0.5), leva(0.655)], [true, true, true], "do obou oken jde psát")
+
+        let undo = app.buttons["Zpět"].firstMatch
+        undo.tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual([prava(0.4), prava(0.5), leva(0.655)], [true, true, false], "Zpět platí pro levé okno")
+        cara(0.6, from: right.0, to: right.1)
+        undo.tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual([prava(0.4), prava(0.5), prava(0.6)], [true, true, false], "Zpět platí pro pravé okno")
+
+        // Posun předělu a otočení nesmí nic ztratit.
+        let handle = app.otherElements["Předěl oken"].firstMatch
+        XCTAssertTrue(handle.exists)
+        handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: bod(0.35, 0.5))
+        Thread.sleep(forTimeInterval: 1)
+        snimek("13 posunutý předěl")
+        XCUIDevice.shared.orientation = .portrait
+        Thread.sleep(forTimeInterval: 2)
+        snimek("14 nastojato")
+        XCTAssertEqual(app.buttons.matching(identifier: "Zavřít okno").count, 2)
+
+        // Zavřít první okno: sešit zůstane sám, i s oběma čarami.
+        app.buttons["Zavřít okno"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertFalse(app.buttons["Zavřít okno"].exists)
+        XCTAssertTrue(app.buttons["Dvě okna"].exists)
+        snimek("15 zbylé okno")
+        app.buttons["Hotovo"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        app.terminate()
+        app.launch()
+        Thread.sleep(forTimeInterval: 2)
+        snimek("16 pokračovat")
+        app.buttons["Pokračovat: Sešit 1, strana 1"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Hotovo"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 3)
+        snimek("17 uložený sešit")
+        app.buttons["Hotovo"].tap()
+    }
+
+    func testKancelar() {
+        app.buttons["Kancelář"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Nájem kanceláře"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Občanské právo"].exists, "studium se do kanceláře neplete")
+        app.buttons["Nový spis"].firstMatch.tap()
+        let name = app.alerts.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("Vzorový spis")
+        app.alerts.buttons["Vytvořit"].tap()
+        XCTAssertTrue(app.buttons["Vzorový spis"].firstMatch.waitForExistence(timeout: 5))
+        snimek("18 kancelář")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Vzorový spis"].firstMatch.waitForExistence(timeout: 10), "vybraná část se pamatuje")
+        app.buttons["Studium"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Občanské právo"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testZaloha() {
         app.buttons["Záloha"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Zálohovat knihovnu"].waitForExistence(timeout: 5))
@@ -133,7 +226,6 @@ final class ObrazovkyTesty: XCTestCase {
         let shown = sheet.waitForExistence(timeout: 40)
         Thread.sleep(forTimeInterval: 3)
         snimek("10 sdílení zálohy")
-        print(app.debugDescription)
         XCTAssertTrue(shown, "nabídka sdílení se neobjevila")
     }
 }

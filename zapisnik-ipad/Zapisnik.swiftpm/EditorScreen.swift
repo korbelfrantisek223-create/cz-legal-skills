@@ -1,31 +1,43 @@
 import SwiftUI
 
-/// Otevřený dokument přes celou obrazovku.
+/// Otevřené dokumenty přes celou obrazovku, jeden nebo dva vedle sebe.
 struct EditorScreen: View {
-    private let document: DocumentMeta
-    private let query: SearchQuery?
+    private enum Sheet: Identifiable {
+        case pages(Pane)
+        /// Výběr dokumentu do druhého okna, nebo místo toho, co je v daném okně.
+        case picker(replacing: Pane?)
+
+        var id: String {
+            switch self {
+            case .pages(let pane): return "stranky-\(pane.id)"
+            case .picker(let pane): return "vyber-\(pane?.id.uuidString ?? "nove")"
+            }
+        }
+    }
 
     @EnvironmentObject private var store: LibraryStore
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var state: EditorState
-    @State private var isShowingPages = false
+    @StateObject private var workspace: Workspace
+    /// Jak velkou část zabírá první okno.
+    @AppStorage("pomerOken") private var ratio = 0.5
+    @State private var sheet: Sheet?
     @State private var isExporting = false
     @State private var exported: ExportedFile?
-    @State private var closingFailed = false
+    /// Zavření, které čeká, protože se poznámky nepovedlo uložit.
+    @State private var failedClosing: FailedClosing?
+
+    private struct FailedClosing {
+        let retry: () -> Void
+        let force: () -> Void
+    }
 
     init(_ request: OpenRequest) {
-        var document = request.document
-        if let page = request.page, document.pages.indices.contains(page) {
-            document.lastPage = page
-        }
-        self.document = document
-        query = request.query
-        _state = StateObject(wrappedValue: EditorState(meta: document))
+        _workspace = StateObject(wrappedValue: Workspace(request))
     }
 
     var body: some View {
         NavigationStack {
-            editor
+            windows
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar }
                 .toolbarBackground(.visible, for: .navigationBar)
@@ -35,37 +47,71 @@ struct EditorScreen: View {
                 BusyOverlay(title: "Připravuji PDF…")
             }
         }
-        .sheet(isPresented: $isShowingPages, onDismiss: returnToWriting) {
-            pagesSheet
+        .sheet(item: $sheet, onDismiss: workspace.returnToWriting) { sheet in
+            content(of: sheet)
         }
-        .sheet(item: $exported, onDismiss: returnToWriting) { file in
+        .sheet(item: $exported, onDismiss: workspace.returnToWriting) { file in
             ShareSheet(url: file.url)
         }
-        .errorAlert($state.errorMessage)
-        .alert("Poznámky se nepodařilo uložit", isPresented: $closingFailed) {
-            Button("Zkusit znovu") { close() }
-            Button("Zavřít i tak", role: .destructive) { forceClose() }
+        .alert("Poznámky se nepodařilo uložit", isPresented: isClosingFailed, presenting: failedClosing) { closing in
+            Button("Zkusit znovu") { closing.retry() }
+            Button("Zavřít i tak", role: .destructive) { closing.force() }
             Button("Zůstat v dokumentu", role: .cancel) {}
-        } message: {
+        } message: { _ in
             Text("Zkontrolujte, jestli má iPad volné místo. Když dokument zavřete, poslední změny se ztratí.")
         }
         .interactiveDismissDisabled()
     }
 
-    private var editor: some View {
-        EditorContainer(document: document, query: query, state: state, store: store)
-            .ignoresSafeArea(edges: .bottom)
-            .overlay(alignment: .top) {
-                if let find = state.find {
-                    FindBar(
-                        find: find,
-                        previous: { state.controller?.showHit(offsetBy: -1) },
-                        next: { state.controller?.showHit(offsetBy: 1) },
-                        close: { state.controller?.stopFinding() }
+    private var isClosingFailed: Binding<Bool> {
+        Binding(
+            get: { failedClosing != nil },
+            set: { shown in
+                if !shown { failedClosing = nil }
+            }
+        )
+    }
+
+    // MARK: Okna
+
+    private var isSplit: Bool {
+        workspace.panes.count > 1
+    }
+
+    private var windows: some View {
+        GeometryReader { proxy in
+            let layout = SplitLayout(size: proxy.size, ratio: ratio, isSplit: isSplit)
+            ZStack(alignment: .topLeading) {
+                ForEach(workspace.panes) { pane in
+                    let frame = layout.frame(at: workspace.panes.firstIndex { $0 === pane } ?? 0)
+                    PaneView(
+                        pane: pane,
+                        toolPicker: workspace.toolPicker,
+                        store: store,
+                        isActive: pane === workspace.active,
+                        header: isSplit ? header(for: pane) : nil
                     )
-                    .padding(.top, 12)
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
+                }
+                if isSplit {
+                    SplitHandle(layout: layout, ratio: $ratio)
                 }
             }
+            .coordinateSpace(name: SplitHandle.space)
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
+        .ignoresSafeArea(.keyboard)
+    }
+
+    private func header(for pane: Pane) -> PaneHeader.Actions {
+        PaneHeader.Actions(
+            showPages: { showPages(of: pane) },
+            replace: { sheet = .picker(replacing: pane) },
+            swap: { workspace.swapPanes() },
+            export: { export(pane) },
+            close: { close(pane) }
+        )
     }
 
     // MARK: Lišta
@@ -73,34 +119,139 @@ struct EditorScreen: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Button("Hotovo") { close() }
+            Button("Hotovo") { closeAll() }
         }
         ToolbarItem(placement: .principal) {
-            titleButton
+            if !isSplit {
+                TitleButton(pane: workspace.active, state: workspace.active.state) {
+                    showPages(of: workspace.active)
+                }
+            }
         }
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            Button("Zpět", systemImage: "arrow.uturn.backward") {
-                state.controller?.undo()
+        ToolbarItem(placement: .topBarTrailing) {
+            StepButton(kind: .undo, state: workspace.active.state)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            StepButton(kind: .redo, state: workspace.active.state)
+        }
+        if !isSplit {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Dvě okna", systemImage: "rectangle.split.2x1") {
+                    sheet = .picker(replacing: nil)
+                }
             }
-            .disabled(!state.canUndo)
-            Button("Znovu", systemImage: "arrow.uturn.forward") {
-                state.controller?.redo()
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Exportovat PDF", systemImage: "square.and.arrow.up") {
+                    export(workspace.active)
+                }
+                .disabled(isExporting)
             }
-            .disabled(!state.canRedo)
-            Button("Exportovat PDF", systemImage: "square.and.arrow.up") {
-                export()
-            }
-            .disabled(isExporting)
         }
     }
 
-    /// Název a číslo strany; klepnutím se otevře přehled stránek.
-    private var titleButton: some View {
-        Button {
-            showPages()
-        } label: {
+    // MARK: Listy
+
+    @ViewBuilder
+    private func content(of sheet: Sheet) -> some View {
+        switch sheet {
+        case .pages(let pane):
+            PagesSheet(meta: pane.meta, currentPage: pane.state.currentPage) { page in
+                self.sheet = nil
+                pane.state.controller?.scrollToPage(page, animated: false)
+            }
+        case .picker(let replaced):
+            DocumentPicker(
+                excluded: Set(workspace.panes.map(\.document.id)),
+                neighbour: (replaced.flatMap(workspace.neighbour) ?? workspace.active).document
+            ) { document in
+                self.sheet = nil
+                open(document, replacing: replaced)
+            }
+        }
+    }
+
+    // MARK: Akce
+
+    private func open(_ document: DocumentMeta, replacing pane: Pane?) {
+        let request = OpenRequest(document: document)
+        guard let pane else {
+            workspace.openBeside(request)
+            return
+        }
+        whenSaved([pane]) {
+            workspace.replace(pane, with: request)
+        }
+    }
+
+    private func showPages(of pane: Pane) {
+        guard saveOrReport(pane) else { return }
+        sheet = .pages(pane)
+    }
+
+    private func saveOrReport(_ pane: Pane) -> Bool {
+        guard let controller = pane.state.controller else { return false }
+        if controller.saveEverything() {
+            return true
+        }
+        pane.state.errorMessage = "Poznámky se nepodařilo uložit. Zkontrolujte, jestli má iPad volné místo."
+        return false
+    }
+
+    /// Okno se zavře, až když je všechno uložené, nebo když to uživatel potvrdí.
+    private func whenSaved(_ panes: [Pane], _ action: @escaping () -> Void) {
+        let saved = panes.map { $0.state.controller?.saveEverything() ?? true }
+        guard saved.allSatisfy({ $0 }) else {
+            failedClosing = FailedClosing(
+                // Až po zavření dotazu, jinak by se nový hned zase schoval.
+                retry: { DispatchQueue.main.async { whenSaved(panes, action) } },
+                force: action
+            )
+            return
+        }
+        action()
+    }
+
+    private func close(_ pane: Pane) {
+        whenSaved([pane]) {
+            workspace.close(pane)
+        }
+    }
+
+    private func closeAll() {
+        whenSaved(workspace.panes) {
+            for pane in workspace.panes {
+                pane.state.controller?.close()
+            }
+            dismiss()
+        }
+    }
+
+    private func export(_ pane: Pane) {
+        guard !isExporting, saveOrReport(pane) else { return }
+        isExporting = true
+        Task {
+            do {
+                let url = try await PDFExporter.export(pane.meta)
+                isExporting = false
+                exported = ExportedFile(url: url)
+            } catch {
+                isExporting = false
+                pane.state.errorMessage = "Export se nepodařil. \(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+/// Název a číslo strany; klepnutím se otevře přehled stránek.
+private struct TitleButton: View {
+    let pane: Pane
+    @ObservedObject var state: EditorState
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             VStack(spacing: 1) {
-                Text(document.name)
+                Text(pane.document.name)
                     .font(.headline)
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
@@ -112,161 +263,30 @@ struct EditorScreen: View {
         }
         .accessibilityHint("Otevře přehled stránek")
     }
-
-    private var pagesSheet: some View {
-        PagesSheet(meta: state.controller?.meta ?? document, currentPage: state.currentPage) { page in
-            isShowingPages = false
-            state.controller?.scrollToPage(page, animated: false)
-        }
-    }
-
-    // MARK: Akce
-
-    private func showPages() {
-        guard saveOrReport() else { return }
-        isShowingPages = true
-    }
-
-    private func returnToWriting() {
-        state.controller?.showTools()
-    }
-
-    private func saveOrReport() -> Bool {
-        guard let controller = state.controller else { return false }
-        if controller.saveEverything() {
-            return true
-        }
-        state.errorMessage = "Poznámky se nepodařilo uložit. Zkontrolujte, jestli má iPad volné místo."
-        return false
-    }
-
-    private func close() {
-        if let controller = state.controller, !controller.saveEverything() {
-            closingFailed = true
-            return
-        }
-        forceClose()
-    }
-
-    private func forceClose() {
-        state.controller?.close()
-        dismiss()
-    }
-
-    private func export() {
-        guard saveOrReport(), let meta = state.controller?.meta else { return }
-        isExporting = true
-        Task {
-            do {
-                let url = try await PDFExporter.export(meta)
-                isExporting = false
-                exported = ExportedFile(url: url)
-            } catch {
-                isExporting = false
-                state.errorMessage = "Export se nepodařil. \(error.localizedDescription)"
-            }
-        }
-    }
 }
 
-/// Most mezi SwiftUI a editorem v UIKitu.
-private struct EditorContainer: UIViewControllerRepresentable {
-    let document: DocumentMeta
-    let query: SearchQuery?
-    let state: EditorState
-    let store: LibraryStore
-
-    func makeUIViewController(context: Context) -> EditorViewController {
-        let store = self.store
-        let controller = EditorViewController(meta: document, state: state) { meta in
-            try store.save(meta)
-        }
-        state.controller = controller
-        if let query {
-            controller.startFinding(query)
-        }
-        return controller
+/// Zpět a Znovu pro okno, ve kterém se naposledy pracovalo.
+private struct StepButton: View {
+    enum Kind {
+        case undo
+        case redo
     }
 
-    func updateUIViewController(_ controller: EditorViewController, context: Context) {}
-
-    static func dismantleUIViewController(_ controller: EditorViewController, coordinator: ()) {
-        controller.close()
-    }
-}
-
-/// Přehled stránek pro rychlý skok.
-private struct PagesSheet: View {
-    let meta: DocumentMeta
-    let currentPage: Int
-    let select: (Int) -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    private let columns = [GridItem(.adaptive(minimum: 120, maximum: 160), spacing: 20)]
+    let kind: Kind
+    @ObservedObject var state: EditorState
 
     var body: some View {
-        NavigationStack {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    grid
-                }
-                .onAppear {
-                    proxy.scrollTo(currentPage, anchor: .center)
-                }
+        switch kind {
+        case .undo:
+            Button("Zpět", systemImage: "arrow.uturn.backward") {
+                state.controller?.undo()
             }
-            .navigationTitle("Stránky")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Zavřít") { dismiss() }
-                }
+            .disabled(!state.canUndo)
+        case .redo:
+            Button("Znovu", systemImage: "arrow.uturn.forward") {
+                state.controller?.redo()
             }
-        }
-    }
-
-    private var grid: some View {
-        LazyVGrid(columns: columns, spacing: 22) {
-            ForEach(meta.pages.indices, id: \.self) { page in
-                PageCell(meta: meta, page: page, isCurrent: page == currentPage) {
-                    select(page)
-                }
-                .id(page)
-            }
-        }
-        .padding(24)
-    }
-}
-
-private struct PageCell: View {
-    let meta: DocumentMeta
-    let page: Int
-    let isCurrent: Bool
-    let action: () -> Void
-
-    @State private var image: UIImage?
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                PagePreview(image: image)
-                    .overlay {
-                        if isCurrent {
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(.tint, lineWidth: 3)
-                        }
-                    }
-                Text("\(page + 1)")
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(isCurrent ? Color.accentColor : Color.secondary)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Strana \(page + 1)")
-        .task {
-            if image == nil {
-                image = await ThumbnailWorker.shared.page(page, of: meta, width: 320)
-            }
+            .disabled(!state.canRedo)
         }
     }
 }
