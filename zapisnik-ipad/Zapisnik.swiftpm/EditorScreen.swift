@@ -61,6 +61,12 @@ struct EditorScreen: View {
             Text("Zkontrolujte, jestli má iPad volné místo. Když dokument zavřete, poslední změny se ztratí.")
         }
         .interactiveDismissDisabled()
+        .onChange(of: sheet?.id) { _, shown in
+            if shown != nil { workspace.pauseWriting() }
+        }
+        .onChange(of: exported?.id) { _, shown in
+            if shown != nil { workspace.pauseWriting() }
+        }
     }
 
     private var isClosingFailed: Binding<Bool> {

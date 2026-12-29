@@ -295,6 +295,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
         becomeFirstResponder()
     }
 
+    /// Schová paletku, aby nepřekážela v listech nad editorem.
+    func hideTools() {
+        for pageView in live.values where pageView.canvas.isFirstResponder {
+            pageView.canvas.resignFirstResponder()
+        }
+        resignFirstResponder()
+    }
+
     private func attachToTools(_ pageView: PageView) {
         toolPicker.addObserver(pageView.canvas)
         toolPicker.setVisible(true, forFirstResponder: pageView.canvas)

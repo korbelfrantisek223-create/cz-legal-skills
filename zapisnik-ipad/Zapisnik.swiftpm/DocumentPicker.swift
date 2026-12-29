@@ -77,7 +77,7 @@ struct DocumentPicker: View {
                         .foregroundStyle(Color.primary)
                     Text(Czech.pages(document.pages.count))
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
             } icon: {
                 Image(systemName: document.kind == .pdf ? "doc.text" : "square.and.pencil")

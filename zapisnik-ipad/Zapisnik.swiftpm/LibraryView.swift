@@ -315,7 +315,7 @@ struct CardCaption<Actions: View>: View {
                 actions()
             } label: {
                 Image(systemName: "ellipsis")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
                     .frame(width: 36, height: 32)
                     .contentShape(Rectangle())
             }

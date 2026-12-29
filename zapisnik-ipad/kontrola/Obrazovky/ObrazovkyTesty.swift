@@ -30,27 +30,72 @@ final class ObrazovkyTesty: XCTestCase {
         Thread.sleep(forTimeInterval: 0.5)
     }
 
+    /// Obrazovka ve stupních šedi, vždy tak, jak ji vidí uživatel.
+    private struct Obraz {
+        private let pixels: [UInt8]
+        private let width: Int
+        private let height: Int
+        /// Snímek je vždy nastojato, i když iPad leží naležato vlevo.
+        private let isRotated: Bool
+
+        init(naLezato: Bool) {
+            let image = XCUIScreen.main.screenshot().image.cgImage!
+            let width = image.width, height = image.height
+            var pixels = [UInt8](repeating: 255, count: width * height)
+            pixels.withUnsafeMutableBytes { buffer in
+                let context = CGContext(
+                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+                )!
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            }
+            self.pixels = pixels
+            self.width = width
+            self.height = height
+            isRotated = naLezato && height > width
+        }
+
+        var vyska: Int { isRotated ? width : height }
+
+        /// x jako podíl šířky, y v bodech snímku.
+        func jeCerny(_ x: Double, _ y: Int) -> Bool {
+            if isRotated {
+                return pixels[Int(x * Double(height)) * width + (width - 1 - y)] < 90
+            }
+            return pixels[y * width + Int(x * Double(width))] < 90
+        }
+    }
+
+    private var obraz: Obraz {
+        Obraz(naLezato: app.frame.width > app.frame.height)
+    }
+
     /// Je v daném místě obrazovky vodorovná černá čára?
     private func jeCara(_ y: Double) -> Bool {
         jeCara(y, from: 0.32, to: 0.62)
     }
 
     private func jeCara(_ y: Double, from: Double, to: Double) -> Bool {
-        let image = XCUIScreen.main.screenshot().image.cgImage!
-        let width = image.width, height = image.height
-        var pixels = [UInt8](repeating: 255, count: width * height)
-        let context = CGContext(
-            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
-            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
-        )!
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let row = Int(y * Double(height))
-        var dark = 0
-        for step in 0..<20 {
-            let x = Int((from + (to - from) * Double(step) / 20) * Double(width))
-            if (row - 25...row + 25).contains(where: { pixels[$0 * width + x] < 90 }) { dark += 1 }
+        let obraz = self.obraz
+        let row = Int(y * Double(obraz.vyska))
+        let dark = (0..<20).filter { step in
+            let x = from + (to - from) * Double(step) / 20
+            return (row - 25...row + 25).contains { obraz.jeCerny(x, $0) }
         }
-        return dark > 14
+        return dark.count > 14
+    }
+
+    /// Kolik čar protíná svislici uprostřed prázdného sešitu.
+    private func pocetCar() -> Int {
+        let obraz = self.obraz
+        var count = 0
+        var wasDark = false
+        for y in Int(0.12 * Double(obraz.vyska))..<Int(0.85 * Double(obraz.vyska)) {
+            let isDark = obraz.jeCerny(0.5, y)
+            if isDark, !wasDark { count += 1 }
+            wasDark = isDark
+        }
+        return count
     }
 
     /// Chyba z 27. 12.: po Zpět a dalším tahu se vracely smazané čáry.
@@ -168,7 +213,7 @@ final class ObrazovkyTesty: XCTestCase {
         XCTAssertEqual([prava(0.4), prava(0.5), prava(0.6)], [true, true, false], "Zpět platí pro pravé okno")
 
         // Posun předělu a otočení nesmí nic ztratit.
-        let handle = app.otherElements["Předěl oken"].firstMatch
+        let handle = app.descendants(matching: .any)["Předěl oken"].firstMatch
         XCTAssertTrue(handle.exists)
         handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: bod(0.35, 0.5))
@@ -185,6 +230,7 @@ final class ObrazovkyTesty: XCTestCase {
         XCTAssertFalse(app.buttons["Zavřít okno"].exists)
         XCTAssertTrue(app.buttons["Dvě okna"].exists)
         snimek("15 zbylé okno")
+        XCTAssertEqual(pocetCar(), 2, "sešit má mít obě čáry")
         app.buttons["Hotovo"].tap()
         Thread.sleep(forTimeInterval: 1)
         app.terminate()
@@ -195,6 +241,7 @@ final class ObrazovkyTesty: XCTestCase {
         XCTAssertTrue(app.buttons["Hotovo"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 3)
         snimek("17 uložený sešit")
+        XCTAssertEqual(pocetCar(), 2, "uložit se mají obě čáry")
         app.buttons["Hotovo"].tap()
     }
 

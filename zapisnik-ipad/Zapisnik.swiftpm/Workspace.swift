@@ -78,6 +78,13 @@ final class Workspace: ObservableObject {
         panes.reverse()
     }
 
+    /// Před otevřením listu.
+    func pauseWriting() {
+        for pane in panes {
+            pane.state.controller?.hideTools()
+        }
+    }
+
     /// Po zavření listu nebo dialogu.
     func returnToWriting() {
         active.state.controller?.showTools()
