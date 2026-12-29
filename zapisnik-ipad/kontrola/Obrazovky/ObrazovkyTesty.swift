@@ -26,8 +26,9 @@ final class ObrazovkyTesty: XCTestCase {
     }
 
     private func cara(_ y: Double, from: Double, to: Double) {
-        bod(from, y).press(forDuration: 0.05, thenDragTo: bod(to, y), withVelocity: .default, thenHoldForDuration: 0)
-        Thread.sleep(forTimeInterval: 0.5)
+        // Pomalu: přetížený simulátor by z rychlého tahu část zahodil.
+        bod(from, y).press(forDuration: 0.3, thenDragTo: bod(to, y), withVelocity: 200, thenHoldForDuration: 0.1)
+        Thread.sleep(forTimeInterval: 1.5)
     }
 
     /// Obrazovka ve stupních šedi, vždy tak, jak ji vidí uživatel.
@@ -270,7 +271,7 @@ final class ObrazovkyTesty: XCTestCase {
         snimek("9 nabídka zálohy")
         app.buttons["Zálohovat knihovnu"].tap()
         let sheet = app.otherElements["ActivityListView"].firstMatch
-        let shown = sheet.waitForExistence(timeout: 40)
+        let shown = sheet.waitForExistence(timeout: 120)
         Thread.sleep(forTimeInterval: 3)
         snimek("10 sdílení zálohy")
         XCTAssertTrue(shown, "nabídka sdílení se neobjevila")

@@ -291,16 +291,20 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, PageVi
     /// Paletka patří editoru jako celku, takže nemizí při přechodu mezi stránkami.
     func showTools() {
         guard !isClosed, viewIfLoaded?.window != nil else { return }
-        toolPicker.setVisible(true, forFirstResponder: self)
+        setToolsVisible(true)
         becomeFirstResponder()
     }
 
     /// Schová paletku, aby nepřekážela v listech nad editorem.
     func hideTools() {
-        for pageView in live.values where pageView.canvas.isFirstResponder {
-            pageView.canvas.resignFirstResponder()
+        setToolsVisible(false)
+    }
+
+    private func setToolsVisible(_ visible: Bool) {
+        toolPicker.setVisible(visible, forFirstResponder: self)
+        for pageView in Array(live.values) + pool {
+            toolPicker.setVisible(visible, forFirstResponder: pageView.canvas)
         }
-        resignFirstResponder()
     }
 
     private func attachToTools(_ pageView: PageView) {

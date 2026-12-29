@@ -14,17 +14,72 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  preklad:
+    name: Překlad pro Swift Playground
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Překlad
+        working-directory: zapisnik-ipad/Zapisnik.swiftpm
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcodebuild -version
+          set -o pipefail
+          xcodebuild build \
+            -scheme Zapisnik \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/log.txt" | grep -E "error|warning:|BUILD" | sort -u
+          plutil -p "$RUNNER_TEMP"/dd/Build/Products/Debug-iphonesimulator/Zapisnik.app/Info.plist | grep -E "Region|ShortVersion"
+      - name: Starší a novější Swift
+        if: ${{ !cancelled() }}
+        working-directory: zapisnik-ipad/Zapisnik.swiftpm
+        run: |
+          # Swift Playground v iPadu může mít jiný překladač než tenhle Mac.
+          files=$(ls *.swift | grep -v Package.swift)
+          for xcode in 16.0 16.2 26.3; do
+            export DEVELOPER_DIR=/Applications/Xcode_$xcode.app
+            echo "== Xcode $xcode"
+            xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 5 \
+              -target x86_64-apple-ios17.0-simulator $files
+          done
+
   testy:
     name: ${{ matrix.cast.nazev }} v simulátoru iPadu
     strategy:
       fail-fast: false
       matrix:
+        # Každá část na vlastním Macu, ať se na výsledek čeká co nejkratší dobu.
         cast:
-          - {nazev: Varianta A, varianta: A, snimky: a, mac: macos-15-intel, testy: "-only-testing:Obrazovky/ObrazovkyTesty/testDveOkna"}
-          - {nazev: Varianta B, varianta: B, snimky: b, mac: macos-15-intel, testy: "-only-testing:Obrazovky/ObrazovkyTesty/testDveOkna"}
-          - {nazev: Varianta C, varianta: C, snimky: c, mac: macos-15-intel, testy: "-only-testing:Obrazovky/ObrazovkyTesty/testDveOkna"}
-    env:
-      VARIANTA: ${{ matrix.cast.varianta }}
+          - nazev: Výpočty
+            mac: macos-15
+            testy: >-
+              -only-testing:Testy/HledaniTesty
+              -only-testing:Testy/ZalohaTesty
+              -only-testing:Testy/OknaTesty
+          - nazev: Psaní a hledání
+            snimky: psani
+            # Macy s čipem Apple bývají u GitHubu obsazené.
+            mac: macos-15-intel
+            testy: >-
+              -only-testing:Obrazovky/ObrazovkyTesty/testZpetNevraciSmazaneCary
+              -only-testing:Obrazovky/ObrazovkyTesty/testHledani
+          - nazev: Okna
+            snimky: okna
+            mac: macos-15-intel
+            testy: -only-testing:Obrazovky/ObrazovkyTesty/testDveOkna
+          - nazev: Okna podruhé
+            snimky: okna-2
+            mac: macos-15-intel
+            testy: -only-testing:Obrazovky/ObrazovkyTesty/testDveOkna
+          - nazev: Okna a knihovna
+            snimky: okna-3
+            mac: macos-15-intel
+            testy: >-
+              -only-testing:Obrazovky/ObrazovkyTesty/testDveOkna
+              -only-testing:Obrazovky/ObrazovkyTesty/testKancelar
+              -only-testing:Obrazovky/ObrazovkyTesty/testZaloha
     runs-on: ${{ matrix.cast.mac }}
     timeout-minutes: 45
     steps:
@@ -59,15 +114,9 @@ jobs:
         working-directory: ${{ runner.temp }}/projekt
         run: |
           set -o pipefail
-          xcrun simctl spawn "$IPAD" log stream --style compact --predicate 'eventMessage CONTAINS "ZAZNAM"' > zaznam.txt &
-          sleep 3
           xcodebuild test-without-building -scheme Zapisnik -destination "id=$IPAD" -derivedDataPath dd \
             -resultBundlePath vysledek.xcresult ${{ matrix.cast.testy }} 2>&1 \
             | grep -E "error:|Test Case|MĚŘENÍ|HLÁŠENÍ|TEST|Fatal|crash"
-      - name: Záznam
-        if: ${{ !cancelled() }}
-        working-directory: ${{ runner.temp }}/projekt
-        run: cut -c1-420 zaznam.txt
       - name: Snímky
         if: ${{ !cancelled() && matrix.cast.snimky }}
         working-directory: ${{ runner.temp }}/projekt
