@@ -65,16 +65,8 @@ jobs:
             testy: >-
               -only-testing:Obrazovky/ObrazovkyTesty/testZpetNevraciSmazaneCary
               -only-testing:Obrazovky/ObrazovkyTesty/testHledani
-          - nazev: Okna
-            snimky: okna
-            mac: macos-15-intel
-            testy: -only-testing:Obrazovky/ObrazovkyTesty/testDveOkna
-          - nazev: Okna podruhé
-            snimky: okna-2
-            mac: macos-15-intel
-            testy: -only-testing:Obrazovky/ObrazovkyTesty/testDveOkna
           - nazev: Okna a knihovna
-            snimky: okna-3
+            snimky: okna
             mac: macos-15-intel
             testy: >-
               -only-testing:Obrazovky/ObrazovkyTesty/testDveOkna
