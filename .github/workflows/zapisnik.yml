@@ -53,22 +53,27 @@ jobs:
         # Každá část na vlastním Macu, ať se na výsledek čeká co nejkratší dobu.
         cast:
           - nazev: Výpočty
+            mac: macos-15
             testy: >-
               -only-testing:Testy/HledaniTesty
               -only-testing:Testy/ZalohaTesty
               -only-testing:Testy/OknaTesty
           - nazev: Psaní a hledání
             snimky: psani
+            # Macy s čipem Apple bývají u GitHubu obsazené.
+            mac: macos-15-intel
             testy: >-
               -only-testing:Obrazovky/ObrazovkyTesty/testZpetNevraciSmazaneCary
               -only-testing:Obrazovky/ObrazovkyTesty/testHledani
           - nazev: Okna a knihovna
             snimky: okna
+            # Macy s čipem Apple bývají u GitHubu obsazené.
+            mac: macos-15-intel
             testy: >-
               -only-testing:Obrazovky/ObrazovkyTesty/testDveOkna
               -only-testing:Obrazovky/ObrazovkyTesty/testKancelar
               -only-testing:Obrazovky/ObrazovkyTesty/testZaloha
-    runs-on: macos-15
+    runs-on: ${{ matrix.cast.mac }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
