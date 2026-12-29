@@ -99,7 +99,10 @@ struct LibraryView: View {
             SearchResultsView(
                 query: search.query,
                 open: { opened = $0 },
-                openFolder: { path = [$0] }
+                openFolder: { folder in
+                    area = folder.area
+                    path = [folder]
+                }
             )
         } else {
             library
